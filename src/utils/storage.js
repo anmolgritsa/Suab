@@ -36,6 +36,8 @@ export const STORAGE_KEYS = {
   SUPERVISOR_REQUESTS: 'suab.supervisorRequests', // [{ id, type, status, … }] — see data/requests.js
   DB: 'suab.db', // schema-versioned users/attendance document — see data/db.js
   CURRENT_USER: 'suab.currentUser', // the logged-in account mirror — see data/db.js
+  SUPABASE_AUTH: 'suab.supabaseAuth', // Supabase login session (JWT) — see utils/authApi.js
+  API_ASSIGNMENT: 'suab.apiAssignment', // today's Assignments API record — see saveApiAssignment()
 };
 
 /**
@@ -107,6 +109,23 @@ export function saveSession(session) {
 
 export function clearSession() {
   removeKey(STORAGE_KEYS.SESSION);
+}
+
+/* ---- Supabase auth session (the login JWT) ----
+ *
+ * A successful Supabase login (utils/authApi.js) returns the worker's JWT;
+ * it is kept here so later API calls — the map location check that also
+ * runs after an app-lock unlock, long after the login itself — can send
+ * `Authorization: Bearer <access token>` (utils/mapApi.js). Every login
+ * overwrites it; the demo reset wipes it like every other key.
+ */
+
+export function getSupabaseAuth() {
+  return readJson(STORAGE_KEYS.SUPABASE_AUTH, null);
+}
+
+export function saveSupabaseAuth(auth) {
+  writeJson(STORAGE_KEYS.SUPABASE_AUTH, auth);
 }
 
 /* ---- Language preference (used by the language module in a later part) ---- */
@@ -475,6 +494,24 @@ export function getAssignedQuantity() {
 /** Persist the shift's quota (called when an allotment is accepted). */
 export function saveAssignedQuantity(quantity) {
   writeJson(STORAGE_KEYS.ASSIGNED_QUANTITY, quantity);
+}
+
+/* ---- Today's assignment (Assignments API — utils/assignmentsApi.js) ----
+ *
+ * Fetched once right after a successful check-in and shared with the
+ * machine-allotment screen and its two detail screens. Saved here so a
+ * page refresh mid-flow still shows real data without another API call:
+ *   { dayKey: '2026-11-25', assignment: { …API record… } }
+ */
+
+export function saveApiAssignment(assignment) {
+  writeJson(STORAGE_KEYS.API_ASSIGNMENT, { dayKey: todayKey(), assignment });
+}
+
+/** Today's fetched assignment, or null when nothing is saved for today. */
+export function getTodayApiAssignment() {
+  const saved = readJson(STORAGE_KEYS.API_ASSIGNMENT, null);
+  return saved && saved.dayKey === todayKey() ? saved.assignment : null;
 }
 
 /* ---- Demo reset ---- */

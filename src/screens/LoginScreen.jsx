@@ -2,10 +2,10 @@
  * LoginScreen.jsx — "Welcome Back" (mockup 3).
  *
  * There is no signup: a worker's credentials — mobile number and Employee
- * ID — are handed out by their supervisor. The demo accepts any valid pair
- * (a 10-digit mobile starting 6-9, plus any sensible Employee ID such as
- * SUAB-1024). On success App.jsx opens a session record and routes by the
- * day-keyed flow flags: attendance → machine allotment → homepage.
+ * ID — are handed out by their supervisor. Credentials are verified against
+ * the Supabase auth API (utils/authApi.js). On success App.jsx opens a
+ * session record and routes by the day-keyed flow flags: attendance →
+ * machine allotment → homepage.
  *
  * When this device already has a PIN (secureStore.hasPinAuth()), the form
  * is joined by quick-unlock options: fingerprint and Face ID (the mock
@@ -43,7 +43,7 @@ import {
 import { useI18n } from '../i18n.jsx'
 import { hasPinAuth } from '../utils/secureStore.js'
 import { checkLogin, validatePhone } from '../utils/validation.js'
-import { authenticateUser } from '../data/db.js'
+import { loginWithPhone } from '../utils/authApi.js'
 
 export default function LoginScreen({
   registeredUser,
@@ -62,9 +62,13 @@ export default function LoginScreen({
   // message is about (null = no error).
   const [error, setError] = useState(null)
   const [toast, setToast] = useState(null)
+  // True while the login request is in flight — disables the submit button
+  // so the form cannot be submitted twice.
+  const [loading, setLoading] = useState(false)
 
-  function handleLogin(event) {
+  async function handleLogin(event) {
     event.preventDefault()
+    if (loading) return
     // checkLogin returns '' when everything is fine. It validates the phone
     // first, so a surviving phone error means the message belongs under the
     // phone field — otherwise under the Employee ID field.
@@ -76,19 +80,21 @@ export default function LoginScreen({
       })
       return
     }
-    // Authenticate against the account database (data/db.js): the mobile +
-    // Employee ID must BOTH belong to a seeded account — LAB001–LAB010 are
-    // the labourers (mobiles 9876540010–9876540019), SUP001 the supervisor
-    // (9812345678). The matched account's role decides the route in App.jsx.
-    const user = authenticateUser(employeeId, phone)
-    if (!user) {
-      setError({
-        field: 'employeeId',
-        message: 'Invalid Employee ID or mobile number — check your supervisor-issued credentials',
-      })
-      return
+    // Authenticate against the Supabase auth API: the phone number field is
+    // sent as `phone` and the Employee ID field as `password`. On success
+    // App.jsx opens the session and routes by role (see handleLogin there).
+    const phoneDigits = phone.replace(/\D/g, '')
+    const id = employeeId.trim()
+    setLoading(true)
+    setError(null)
+    try {
+      await loginWithPhone(phoneDigits, id)
+      onLogin(phoneDigits, id)
+    } catch (err) {
+      setError({ field: 'employeeId', message: err?.message })
+    } finally {
+      setLoading(false)
     }
-    onLogin(phone.replace(/\D/g, ''), employeeId.trim())
   }
 
   /** Show a friendly "this is only a demo" message (key = translation key). */
@@ -150,7 +156,9 @@ export default function LoginScreen({
             {fill(t('loginDemoHint'), { id: DEMO_EMPLOYEE_ID })}
           </p> */}
 
-          <PrimaryButton type="submit">{t('loginButton')}</PrimaryButton>
+          <PrimaryButton type="submit" disabled={loading}>
+            {loading ? t('loginButtonLoading') : t('loginButton')}
+          </PrimaryButton>
         </form>
 
         {/* Quick unlock — only once this device has a PIN to protect.

@@ -9,7 +9,10 @@
  *                       between the worker and the app, unlocked with the
  *                       device's own screen-lock auth (fingerprint via the
  *                       WebAuthn platform authenticator), the demo PIN
- *                       (1234) or the demo draw pattern ("L").
+ *                       (1234) or the demo draw pattern ("L"). Every
+ *                       labour login/unlock also passes the map location
+ *                       gate (utils/mapApi.js) before the check-in page —
+ *                       see 'location-check' below.
  *   Part 2 (attendance) login → attendance (simulated GPS check-in)
  *                       → machine allotment (today's assigned machine)
  *   Part 3 (homepage)   allotment → home ⇄ { input-errors, machine-defect,
@@ -42,6 +45,9 @@ import EnterPinScreen from './screens/EnterPinScreen.jsx'
 import FingerprintAuthScreen from './screens/FingerprintAuthScreen.jsx'
 import FaceIdAuthScreen from './screens/FaceIdAuthScreen.jsx'
 import AttendanceScreen from './screens/AttendanceScreen.jsx'
+import LocationCheckScreen from './screens/LocationCheckScreen.jsx'
+import EnableLocationScreen from './screens/EnableLocationScreen.jsx'
+import NotAtLocationScreen from './screens/NotAtLocationScreen.jsx'
 import MachineAllotmentScreen from './screens/MachineAllotmentScreen.jsx'
 import MachineInputsScreen from './screens/MachineInputsScreen.jsx'
 import ProductDimensionsScreen from './screens/ProductDimensionsScreen.jsx'
@@ -76,6 +82,8 @@ import {
   getRegisteredUser,
   getSession,
   getTodayAllotment,
+  getTodayApiAssignment,
+  saveApiAssignment,
   saveSession,
   todayKey,
 } from './utils/storage.js'
@@ -90,6 +98,8 @@ import {
 } from './utils/appLock.js'
 import { clearBiometricEnrolment } from './utils/biometrics.js'
 import { getRoleForEmployeeId } from './utils/validation.js'
+import { MAP_STATUS } from './utils/mapApi.js'
+import { fetchAssignments } from './utils/assignmentsApi.js'
 import {
   clearCurrentUser,
   findUserByEmployeeId,
@@ -150,6 +160,14 @@ export default function App() {
   // Today's machine allotment — null until the worker confirms it.
   const [machineAllotment, setMachineAllotment] = useState(getTodayAllotment)
 
+  // Today's assignment from the Assignments API — fetched once right after
+  // check-in and shared with the allotment + its two detail screens. A
+  // copy saved for today hydrates the state after a page refresh.
+  const [assignmentState, setAssignmentState] = useState(() => {
+    const saved = getTodayApiAssignment()
+    return saved ? { status: 'ready', data: saved } : { status: 'idle', data: null }
+  })
+
   /* ---- navigation helpers ---- */
 
   /** Open the session for an identity and route by role (labour →
@@ -171,11 +189,13 @@ export default function App() {
     if (user) saveCurrentUser(user)
     else clearCurrentUser()
     // Role-based access control: a supervisor account (see data/db.js)
-    // opens the supervisor dashboard; labour accounts keep the labour flow.
+    // opens the supervisor dashboard; labour accounts pass the map location
+    // gate first (after login and every app-lock unlock) — only an
+    // INSIDE_GEOFENCE verdict continues to the check-in page.
     setScreen(
       getRoleForEmployeeId(identity.employeeId) === 'supervisor'
         ? 'supervisor'
-        : 'attendance',
+        : 'location-check',
     )
   }
 
@@ -225,10 +245,36 @@ export default function App() {
     setScreen('login')
   }
 
+  /** The map gate returned a verdict → route to the matching screen. */
+  function handleLocationResult(status) {
+    if (status === MAP_STATUS.INSIDE) setScreen('attendance')
+    else if (status === MAP_STATUS.DISABLED) setScreen('enable-location')
+    else setScreen('not-at-location')
+  }
+
+  /**
+   * Fetch today's assignment from the Assignments API. Called once right
+   * after a successful check-in (and from the allotment screen's retry);
+   * the result is shared with the allotment and its two detail screens.
+   */
+  async function loadAssignment() {
+    setAssignmentState((prev) => ({ status: 'loading', data: prev.data }))
+    try {
+      const list = await fetchAssignments()
+      const data = list[0] ?? null
+      if (data) saveApiAssignment(data)
+      setAssignmentState({ status: data ? 'ready' : 'empty', data })
+    } catch {
+      // Keep any previously fetched assignment visible; the screen offers a retry.
+      setAssignmentState((prev) => ({ status: 'error', data: prev.data }))
+    }
+  }
+
   /** A check-in was saved (or already existed) → the machine allotment. */
   function handleAttendanceDone(record) {
     if (record) setAttendanceRecord(record)
     setScreen('machine-allotment')
+    loadAssignment() // today's assignment feeds the allotment + detail screens
   }
 
   /** Today's machine was confirmed → the labour homepage. */
@@ -268,6 +314,7 @@ export default function App() {
     clearBiometricEnrolment() // forget the enrolled OS passkey too
     setAttendanceRecord(null)
     setMachineAllotment(null)
+    setAssignmentState({ status: 'idle', data: null })
     setScreen('login')
   }
 
@@ -307,22 +354,47 @@ export default function App() {
           />
         )
 
+      /* Location gate (map API) — runs once after a labour login or app-lock
+         unlock, before any protected screen. INSIDE continues to the
+         check-in page above; the other verdicts get their own screens. */
+      case 'location-check':
+        return <LocationCheckScreen onResult={handleLocationResult} />
+
+      case 'enable-location':
+        return <EnableLocationScreen onResult={handleLocationResult} />
+
+      case 'not-at-location':
+        return <NotAtLocationScreen onResult={handleLocationResult} />
+
       case 'machine-allotment':
         return (
           <MachineAllotmentScreen
+            assignment={assignmentState}
+            onRetryAssignment={loadAssignment}
             onBack={() => setScreen('attendance')}
             onConfirm={handleMachineAllotted}
             onOpenScreen={setScreen}
           />
         )
 
-      /* Detail screens opened by tapping the allotment cards — they only
-         read static demo data, so nothing here touches the flow state. */
+      /* Detail screens opened by tapping the allotment cards — they read the
+         assignment already fetched after check-in (shared App state), so
+         nothing here calls the API again. */
       case 'machine-inputs':
-        return <MachineInputsScreen onBack={() => setScreen('machine-allotment')} />
+        return (
+          <MachineInputsScreen
+            assignment={assignmentState.data}
+            onBack={() => setScreen('machine-allotment')}
+          />
+        )
 
       case 'product-dimensions':
-        return <ProductDimensionsScreen onBack={() => setScreen('machine-allotment')} />
+        return (
+          <ProductDimensionsScreen
+            assignment={assignmentState.data}
+            onBack={() => setScreen('machine-allotment')}
+          />
+        )
 
       /* "Other" — requests & updates. A half-day approval flips the shift
          type to 'half' in storage; the homepage's existing timer picks it

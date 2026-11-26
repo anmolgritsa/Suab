@@ -1,23 +1,23 @@
 /**
  * ProductDimensionsScreen.jsx — "Product Dimensions".
  *
- * Updated: 2026-11-23 — rebuilt to match the new UI mockup.
+ * Updated: 2026-11-25 — the product, grade and dimensions now come from
+ * the live Assignments API record shared by App state (was static demo
+ * data). Missing values fall back to an em dash.
  *
  * Opens when the worker taps the Job (output) card on the Machine
  * Allotment screen. Shows the finished product the machine turns out —
- * Stainless Steel Coils — with its dimension tiles and grade.
+ * with its dimension tiles and grade.
  *
  * Layout (top to bottom, matching the mockup):
  *   1. Top bar: brand logo (left) + language dropdown (right)
  *   2. Back chevron (no chip) + centred title + subtitle
  *   3. Lavender product card: "Finished Product" label, product name,
  *      a big purple coil illustration, and a Grade row
- *      (white disc + side-view coil carrying the "SS 304" value)
+ *      (white disc + side-view coil carrying the grade value)
  *   4. Two half-width tiles (Width, Thickness) + one full-width tile
  *      (Coil Weight)
  *
- * Values are STATIC demo data, defined once in the DIMENSIONS constant
- * below — update them there (labels still come from the i18n dictionary).
  * Styles live in the .pd block of src/styles/screens.css; the coil
  * illustrations are drawn by src/components/CoilArt.jsx.
  */
@@ -28,22 +28,25 @@ import CoilArt from '../components/CoilArt.jsx'
 import { ChevronLeftIcon } from '../components/icons.jsx'
 import { useI18n } from '../i18n.jsx'
 
-// All displayed dimension values in one place — edit here to update the
-// screen (labels still come from the i18n dictionary).
-const DIMENSIONS = {
-  width: '1250 mm', // tile — coil width
-  thickness: '0.5 mm', // tile — thickness
-  coilWeight: '2.5 t', // tile — coil weight
-  grade: 'SS 304', // grade row inside the product card
+/** "1250 mm" from { dimension_value: 1250, unit: 'mm' }; '—' when missing. */
+function formatDimension(dimension) {
+  if (!dimension || dimension.dimension_value == null) return '—'
+  return `${dimension.dimension_value} ${dimension.unit ?? ''}`.trim()
 }
 
-export default function ProductDimensionsScreen({ onBack }) {
+export default function ProductDimensionsScreen({ assignment, onBack }) {
   const { t } = useI18n()
+
+  // The finished product record from the Assignments API (first entry).
+  const product = assignment?.finished_products?.[0] ?? null
+  const dimensions = product?.dimensions ?? []
+  const findDimension = (name) =>
+    dimensions.find((dimension) => dimension.dimension_name === name)
 
   // The two half-width tiles under the product card.
   const tiles = [
-    { key: 'width', label: t('widthLabel'), value: DIMENSIONS.width },
-    { key: 'thickness', label: t('thicknessLabel'), value: DIMENSIONS.thickness },
+    { key: 'width', label: t('widthLabel'), value: formatDimension(findDimension('width')) },
+    { key: 'thickness', label: t('thicknessLabel'), value: formatDimension(findDimension('thickness')) },
   ]
 
   return (
@@ -71,7 +74,7 @@ export default function ProductDimensionsScreen({ onBack }) {
           {/* Product card — lavender panel with the coil figure */}
           <section className="pd-card" aria-label={t('allotFinishedProduct')}>
             <span className="pd-card__label">{t('allotFinishedProduct')}</span>
-            <span className="pd-card__name">{t('allotFinishedProductValue')}</span>
+            <span className="pd-card__name">{product?.product_name ?? '—'}</span>
 
             {/* Big coil illustration */}
             <span className="pd-card__art">
@@ -84,7 +87,7 @@ export default function ProductDimensionsScreen({ onBack }) {
                 <span className="pd-grade__disc-label">{t('gradeLabel')}</span>
               </span>
               <span className="pd-grade__pill">
-                <CoilArt variant="side" value={DIMENSIONS.grade} />
+                <CoilArt variant="side" value={product?.grade ?? '—'} />
               </span>
             </span>
           </section>
@@ -102,7 +105,7 @@ export default function ProductDimensionsScreen({ onBack }) {
           <ul className="pd-grid pd-grid--full">
             <li className="pd-tile pd-tile--weight">
               <span className="pd-tile__label">{t('coilWeightLabel')}</span>
-              <span className="pd-tile__value">{DIMENSIONS.coilWeight}</span>
+              <span className="pd-tile__value">{formatDimension(findDimension('coil_weight'))}</span>
             </li>
           </ul>
         </div>

@@ -68,9 +68,11 @@ import {
   getAssignedQuantity,
   getShiftStart,
   getTodayAllotment,
+  getTodayApiAssignment,
   saveProductSubmission,
 } from '../utils/storage.js';
 import { isSpeechSupported, startSpeechRecognition } from '../utils/speech.js';
+import { submitWork, WORK_SUBMISSION_ERROR } from '../utils/workSubmissionApi.js';
 import { LOCALE_BY_LANG, SPEECH_LOCALES } from '../utils/voiceNumbers.js';
 
 /** Native name of a speech locale ('hi-IN' → 'हिन्दी') for the mic chip. */
@@ -92,6 +94,9 @@ export default function ProductSubmissionScreen({ onStartNewShift }) {
   const [error, setError] = useState('');
   // null until a valid submission, then the saved record
   const [completed, setCompleted] = useState(null);
+  // True while the Work Submission API request is in flight — the submit
+  // buttons are disabled so the counts can't be sent twice.
+  const [submitting, setSubmitting] = useState(false);
 
   /* ---- voice state ---- */
   const [listeningField, setListeningField] = useState(null); // 'successful' | …
@@ -193,11 +198,13 @@ export default function ProductSubmissionScreen({ onStartNewShift }) {
   }
 
   /**
-   * Validate the three counts, save them, and show the confirmation.
-   * `endedEarly` marks the manual "End Shift & Submit" path (finishing
-   * before the shift timer's auto-end) so the record keeps the intent.
+   * Validate the three counts, submit them to the Work Submission API, save
+   * them locally, and show the confirmation. `endedEarly` marks the manual
+   * "End Shift & Submit" path (finishing before the shift timer's auto-end)
+   * so the record keeps the intent.
    */
-  function submitCounts({ endedEarly }) {
+  async function submitCounts({ endedEarly }) {
+    if (submitting) return; // one request at a time
     const successful = Number(counts.successful || 0);
     const rejected = Number(counts.rejected || 0);
     const reusable = Number(counts.reusable || 0);
@@ -215,6 +222,27 @@ export default function ProductSubmissionScreen({ onStartNewShift }) {
       setError(t('quantityTooHigh'));
       return;
     }
+    setSubmitting(true);
+    setError('');
+    try {
+      // The Work Submission API: the counts go up against today's assignment
+      // (fetched right after check-in) with the worker's Supabase JWT.
+      await submitWork({
+        assignment: getTodayApiAssignment(),
+        successful,
+        rejected,
+        reusable,
+      });
+    } catch (error) {
+      setError(
+        error?.code === WORK_SUBMISSION_ERROR.NO_ASSIGNMENT
+          ? t('submissionNoAssignment')
+          : t('submissionFailed'),
+      );
+      setSubmitting(false);
+      return; // stay on the form — the worker can retry
+    }
+    setSubmitting(false);
     // If the worker reaches this screen while a shift is still running
     // (early completion), end it as part of the submission.
     const shiftStartAt = getShiftStart();
