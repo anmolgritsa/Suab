@@ -164,6 +164,17 @@
   outline: none;
 }
 
+/* Inside a repeater card the wrap sits on the field grid — no bottom
+   margin (the grid's row gap handles the spacing). */
+.supa__select-wrap--tight {
+  margin-bottom: 0;
+}
+
+/* Invalid dropdown — the app's coral accent. */
+.supa__select-wrap--error {
+  border-color: var(--coral);
+}
+
 /* The reassign note — soft amber, the same tone as the "not assigned" badge. */
 .supa__note {
   margin: -6px 0 14px;
@@ -172,29 +183,20 @@
   color: #8a5a10;
 }
 
-/* ---- output details: editable dimension tiles ---- */
-.supa__dims {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.supa__dim {
+/* ---- job details + repeater cards: labeled fields on a 2-col grid ---- */
+.supa__field {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 10px 12px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-input);
+  min-width: 0;
+  margin-bottom: 12px;
 }
 
-/* Target quantity spans the full row so the four dimensions sit evenly. */
-.supa__dim--wide {
-  grid-column: 1 / -1;
+.supa__field:last-child {
+  margin-bottom: 0;
 }
 
-.supa__dim label {
+.supa__field label {
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.8px;
@@ -202,15 +204,198 @@
   color: var(--text-soft);
 }
 
-.supa__dim input {
-  border: none;
-  background: transparent;
+.supa__field input,
+.supa__field textarea,
+.supa__field select {
+  height: var(--control-h);
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  background: #ffffff;
   font: inherit;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--text);
   outline: none;
   width: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+/* Textareas size by rows, not by the control height. */
+.supa__field textarea {
+  height: auto;
+  min-height: 74px;
+  padding: 12px 14px;
+  resize: vertical;
+  line-height: 1.4;
+}
+
+.supa__field input:focus,
+.supa__field textarea:focus,
+.supa__field select:focus {
+  border-color: var(--blue);
+}
+
+/* Invalid field — the app's coral accent. */
+.supa__input--error {
+  border-color: var(--coral) !important;
+}
+
+.supa__err {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--coral);
+}
+
+/* Two-column grid for the compact field pairs (product type + quantity,
+   grade + quantity, …). */
+.supa__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 10px;
+}
+
+/* A field that needs the whole row (title, description, material name). */
+.supa__field--wide {
+  grid-column: 1 / -1;
+}
+
+/* Unit selects are narrow dropdowns inside the grid. */
+.supa__unit {
+  cursor: pointer;
+}
+
+/* ---- repeater cards (raw materials / finished products) ---- */
+.supa__card {
+  padding: 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  box-shadow: var(--shadow-card);
+  margin-bottom: 12px;
+}
+
+.supa__card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.supa__card-tag {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: var(--blue);
+}
+
+.supa__remove {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--coral-soft);
+  color: var(--coral);
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The "+ Add …" buttons — quiet, dashed, full width. */
+.supa__add {
+  width: 100%;
+  height: 46px;
+  border: 1.5px dashed var(--border);
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--blue);
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.supa__add:active {
+  background: var(--blue-soft);
+  border-color: var(--blue);
+}
+
+/* The nested "+ Add dimension" inside a product card. */
+.supa__add--sm {
+  height: 38px;
+  font-size: 12.5px;
+}
+
+/* ---- nested dimensions list inside a product card ---- */
+.supa__dims-block {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.supa__subheading {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: var(--text-soft);
+  margin: 0 0 8px;
+}
+
+.supa__dim-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 64px 30px;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.supa__dim-input,
+.supa__dim-unit {
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  outline: none;
+  min-width: 0;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.supa__dim-input::placeholder {
+  color: var(--text-soft);
+  font-weight: 600;
+}
+
+.supa__dim-input:focus,
+.supa__dim-unit:focus {
+  border-color: var(--blue);
+}
+
+.supa__dim-remove {
+  width: 30px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 10px;
+  background: var(--coral-soft);
+  color: var(--coral);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* ---- priority chips (each priority carries its own accent) ---- */
@@ -306,32 +491,38 @@
   overflow-wrap: anywhere;
 }
 
-/* The five output values as a compact mini-grid inside the preview. */
-.supa__prev-dims {
+/* Materials / products in the preview as compact stacked chips. */
+.supa__prev-list {
   flex: 1;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.supa__prev-dim {
+.supa__prev-item {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-.supa__prev-dim small {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  color: var(--text-soft);
-}
-
-.supa__prev-dim strong {
+.supa__prev-item strong {
   font-size: 13px;
   font-weight: 700;
   color: var(--text);
+}
+
+.supa__prev-item small {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+/* A product's dimensions on one quiet line under its name. */
+.supa__prev-dims-line {
+  font-size: 11px !important;
+  color: var(--blue) !important;
 }
 
 /* The preview's secondary "Back" — a quiet white pill under the confirm. */
@@ -420,12 +611,6 @@
 
 .supa__prio-dot--urgent {
   background: var(--coral);
-}
-
-.supa__empty {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-soft);
 }
 
 /* ==========================================================================

@@ -1,11 +1,19 @@
 /**
  * assignmentsApi.js — the Assignments API (Supabase edge function).
  *
- * Called once right after a successful attendance check-in: the worker's
- * today assignment (machine, job, raw materials, finished product) comes
- * from here and feeds the Machine Allotment screen and its two detail
- * screens. Reads the same Supabase session the login and map gate use —
- * no separate auth flow. An expired token is refreshed once and the call
+ * Two calls share this client:
+ *  - GET  fetchAssignments()   the worker's today assignment (machine, job,
+ *                              raw materials, finished product) — called
+ *                              right after a successful attendance check-in
+ *                              and consumed by the Machine Allotment screen
+ *                              and its two detail screens.
+ *  - POST createAssignment()   the supervisor's assignment form (title,
+ *                              machine, product type, raw materials,
+ *                              finished products with dimensions) — the
+ *                              "Assign Machine" screen's submit.
+ *
+ * Both read the same Supabase session the login and map gate use — no
+ * separate auth flow. An expired token is refreshed once and the call
  * retried, mirroring utils/attendanceApi.js.
  */
 
@@ -57,4 +65,44 @@ export async function fetchAssignments() {
   const data = await res.json().catch(() => null)
   if (!res.ok) throw fail(ASSIGNMENTS_ERROR.API, GENERIC_ERROR_MESSAGE)
   return Array.isArray(data?.data) ? data.data : []
+}
+
+/** One POST to the assignments function with the supervisor's JWT. */
+async function postAssignment(token, payload) {
+  try {
+    return await fetch(ASSIGNMENTS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    })
+  } catch {
+    throw fail(ASSIGNMENTS_ERROR.API, GENERIC_ERROR_MESSAGE)
+  }
+}
+
+/**
+ * Create an assignment from the supervisor's form. `payload` is the API's
+ * assignment body (title, description, machine_number, product_type,
+ * quantity_target, rate_per_unit, due_date, status, supervisor,
+ * raw_materials[], finished_products[] with nested dimensions[]).
+ * Resolves with the API's `data` record (null when the response has none);
+ * throws an Error with a `code` from ASSIGNMENTS_ERROR so the screen can
+ * show the right message.
+ */
+export async function createAssignment(payload) {
+  const auth = getSupabaseAuth()
+  if (!auth?.accessToken) throw fail(ASSIGNMENTS_ERROR.API, GENERIC_ERROR_MESSAGE)
+
+  let res = await postAssignment(auth.accessToken, payload)
+  if (res.status === 401) {
+    await refreshAuth()
+    res = await postAssignment(getSupabaseAuth()?.accessToken, payload)
+  }
+
+  if (!res.ok) throw fail(ASSIGNMENTS_ERROR.API, GENERIC_ERROR_MESSAGE)
+  const data = await res.json().catch(() => null)
+  return data?.data ?? null
 }
