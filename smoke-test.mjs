@@ -16,7 +16,6 @@ import {
   validatePhone,
   validateEmployeeId,
   checkLogin,
-  DEMO_EMPLOYEE_ID,
 } from './src/utils/validation.js'
 
 let failures = 0
@@ -44,7 +43,6 @@ t('employee id with slashes ok', validateEmployeeId('DL/2210'), '')
 t('login missing employee id', checkLogin('9876543210', ''), 'Please enter your Employee ID')
 t('login bad phone reported first', checkLogin('12345', 'SUAB-1024'), 'Phone number must be exactly 10 digits')
 t('login ok', checkLogin('9876543210', 'SUAB-1024'), '')
-console.log('DEMO_EMPLOYEE_ID =', DEMO_EMPLOYEE_ID)
 
 /* ---- async flavour of t() for the PIN vault ----
    every ta(...) call below is awaited: t() bumps `failures` from inside

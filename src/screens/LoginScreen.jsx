@@ -80,11 +80,10 @@ export default function LoginScreen({
       })
       return
     }
-    // Authenticate against the Supabase auth API: the phone number field is
-    // sent verbatim in the `email` field and the Employee ID field as
-    // `password` (authApi.js retries phone-registered accounts with the
-    // E.164 `phone` grant). On success App.jsx opens the session and routes
-    // by role (see handleLogin there).
+    // Authenticate against the Supabase auth API (utils/authApi.js): the
+    // mobile number is sent as `phone` and the Employee ID as `password`.
+    // On success App.jsx opens the session and routes by role (see
+    // handleLogin there).
     const phoneDigits = phone.replace(/\D/g, '')
     const id = employeeId.trim()
     setLoading(true)
@@ -153,10 +152,6 @@ export default function LoginScreen({
             autoCapitalize="characters"
             spellCheck={false}
           />
-
-          {/* <p className="demo-chip">
-            {fill(t('loginDemoHint'), { id: DEMO_EMPLOYEE_ID })}
-          </p> */}
 
           <PrimaryButton type="submit" disabled={loading}>
             {loading ? t('loginButtonLoading') : t('loginButton')}

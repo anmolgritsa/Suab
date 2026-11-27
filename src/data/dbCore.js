@@ -83,14 +83,11 @@ function seedLabourUsers() {
     id: `usr-${String(index + 1).padStart(3, '0')}`,
     name,
     role: USER_ROLES.LABOUR,
+    // Authentication lives in Supabase (utils/authApi.js) — the local
+    // roster only carries the Employee ID used for role routing and
+    // per-worker records.
     credentials: {
       employeeId: `LAB${String(index + 1).padStart(3, '0')}`,
-      // Distinct valid Indian mobiles (start 6-9, 10 digits) for the
-      // credential form; pin left null for the future "set your PIN" flow.
-      // Built as 6 fixed digits + a 4-digit 01..10 suffix → exactly 10
-      // digits, unique per labour, and each valid (starts with 9).
-      mobile: `987654${String(index + 10).padStart(4, '0')}`,
-      pin: null,
     },
   }));
 }
@@ -103,7 +100,7 @@ function seedSupervisorUsers() {
       id: 'usr-sup-001',
       name: 'Sandeep Malhotra',
       role: USER_ROLES.SUPERVISOR,
-      credentials: { employeeId: 'SUP001', mobile: '9812345678', pin: null },
+      credentials: { employeeId: 'SUP001' },
     },
   ];
 }
@@ -152,7 +149,7 @@ export function emptyDb() {
  * valid document that somehow lost its accounts (e.g. a partial write or a
  * hand-edited .data/db.json) used to pass every check with zero users —
  * and then NO ONE could log in. The seeded accounts are the factory's
- * fixed roster (LAB001–LAB010 + SUP001, all with a null PIN), so restoring
+ * fixed roster (LAB001–LAB010 + SUP001), so restoring
  * them by id can never overwrite or duplicate a real account: any user
  * still present in the document is kept as-is and only the missing ids are
  * appended (seed order preserved: labour first, supervisor last).

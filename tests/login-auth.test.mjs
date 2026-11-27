@@ -1,16 +1,17 @@
 /**
  * login-auth.test.mjs — node-based check of the login/auth seam.
  *
- * Covers the reported "login broken for every account" bug:
- *   1. seed shape — 11 accounts (LAB001–LAB010 + SUP001), all pin: null,
- *      roles labour/supervisor, mobiles as documented;
- *   2. authenticateUser() — the exact existing credential pairs log in,
- *      wrong mobile / wrong id / empty input do NOT, and a null PIN never
- *      blocks a match;
- *   3. THE BUG: a structurally valid document whose users collection is
- *      EMPTY (what .data/db.json had on disk) must be repaired by
- *      migrateDb/ensureSeededUsers so login works again — and a healthy
- *      document must pass through untouched;
+ * Authentication lives in the Supabase auth API (utils/authApi.js); the
+ * local data layer only routes by role. This test covers:
+ *   1. seed shape — 11 accounts (LAB001–LAB010 + SUP001) whose credentials
+ *      carry ONLY the Employee ID (no mobile/pin — auth is Supabase's job);
+ *   2. loginWithPhone() — POSTs { phone, password } to
+ *      {VITE_SUPABASE_URL}/functions/v1/auth with the apikey header,
+ *      persists the session tokens on success, and maps a 401
+ *      invalid_credentials response to the friendly login-form message
+ *      while network/5xx failures map to the generic retry message;
+ *   3. a structurally valid document whose users collection is EMPTY must
+ *      be repaired by migrateDb/ensureSeededUsers (roster guard);
  *   4. role routing — getRoleForEmployeeId('SUP001') → 'supervisor',
  *      every LAB id → 'labour', unknown id → 'labour' fallback;
  *   5. getDb() end-to-end on a localStorage stub: a stored userless
@@ -32,20 +33,17 @@ function ok(name, cond, detail = '') {
 // NOTE: utils/storage.js calls `window.localStorage`, so localStorage must
 // live ON the window object (a bare global won't do).
 const store = new Map();
-globalThis.window = {
-  dispatchEvent() {},
-  addEventListener() {},
-  localStorage: {
-    getItem: (k) => (store.has(k) ? store.get(k) : null),
-    setItem: (k, v) => store.set(String(k), String(v)),
-    removeItem: (k) => store.delete(k),
-  },
-};
-globalThis.localStorage = {
+const localStorageStub = {
   getItem: (k) => (store.has(k) ? store.get(k) : null),
   setItem: (k, v) => store.set(String(k), String(v)),
   removeItem: (k) => store.delete(k),
 };
+globalThis.window = {
+  dispatchEvent() {},
+  addEventListener() {},
+  localStorage: localStorageStub,
+};
+globalThis.localStorage = localStorageStub;
 globalThis.CustomEvent = class CustomEvent {
   constructor(type, opts = {}) {
     this.type = type;
@@ -53,14 +51,28 @@ globalThis.CustomEvent = class CustomEvent {
   }
 };
 
+// --- fetch stub: the auth API is the only network call under test.
+let fetchCalls = [];
+let fetchResponse = null; // { ok, status, json } or { reject: Error }
+globalThis.fetch = async (url, options) => {
+  fetchCalls.push({ url, options });
+  if (fetchResponse?.reject) throw fetchResponse.reject;
+  return {
+    ok: fetchResponse?.ok ?? false,
+    status: fetchResponse?.status ?? 500,
+    json: async () => fetchResponse?.json ?? null,
+  };
+};
+
 const dbCore = await import('../src/data/dbCore.js');
 const db = await import('../src/data/db.js');
 const { getRoleForEmployeeId } = await import('../src/utils/validation.js');
-const { todayKey } = await import('../src/utils/storage.js');
+const { getSupabaseAuth, todayKey } = await import('../src/utils/storage.js');
+const { loginWithPhone } = await import('../src/utils/authApi.js');
 
 console.log('# login/auth seam test');
 
-// 1) Seed shape — the credentials that must keep working, unchanged.
+// 1) Seed shape — credentials carry only the Employee ID.
 {
   const seeded = dbCore.seedDb();
   const users = seeded.collections.users;
@@ -69,45 +81,96 @@ console.log('# login/auth seam test');
   ok('SUP001 exists', Boolean(sup));
   ok('SUP001 is Sandeep Malhotra, role supervisor',
     sup?.name === 'Sandeep Malhotra' && sup?.role === 'supervisor');
-  ok('SUP001 mobile 9812345678, pin null',
-    sup?.credentials.mobile === '9812345678' && sup?.credentials.pin === null);
+  ok('SUP001 credentials carry only the Employee ID',
+    sup && 'employeeId' in sup.credentials
+      && !('mobile' in sup.credentials) && !('pin' in sup.credentials));
   const lab1 = users.find((u) => u.credentials.employeeId === 'LAB001');
   ok('LAB001 exists (Ramesh Kumar, labour)',
     lab1?.name === 'Ramesh Kumar' && lab1?.role === 'labour');
-  ok('LAB001 mobile 9876540010, pin null',
-    lab1?.credentials.mobile === '9876540010' && lab1?.credentials.pin === null);
+  ok('LAB001 credentials carry only the Employee ID',
+    lab1 && 'employeeId' in lab1.credentials
+      && !('mobile' in lab1.credentials) && !('pin' in lab1.credentials));
   const labIds = users
     .filter((u) => u.role === 'labour')
     .map((u) => u.credentials.employeeId);
   ok('labour roster is LAB001..LAB010',
     labIds.length === 10 && labIds[0] === 'LAB001' && labIds[9] === 'LAB010');
-  ok('every seeded account has a null PIN',
-    users.every((u) => u.credentials.pin === null));
+  ok('no seeded account stores a mobile or pin',
+    users.every((u) => !('mobile' in u.credentials) && !('pin' in u.credentials)));
 }
 
-// 2) authenticateUser — the exact pairs that must keep working.
+// 2) loginWithPhone — request shape + success persistence.
 {
   store.clear();
-  store.set('suab.db', JSON.stringify(dbCore.seedDb()));
-  const sup = db.authenticateUser('SUP001', '9812345678');
-  ok('SUP001 + 9812345678 logs in', sup?.credentials.employeeId === 'SUP001');
-  ok('SUP001 role routes to supervisor', sup?.role === 'supervisor');
-  const lab = db.authenticateUser('LAB001', '9876540010');
-  ok('LAB001 + 9876540010 logs in', lab?.credentials.employeeId === 'LAB001');
-  ok('LAB001 role is labour', lab?.role === 'labour');
-  ok('LAB010 + 9876540019 logs in',
-    db.authenticateUser('LAB010', '9876540019')?.credentials.employeeId === 'LAB010');
-  ok('case/whitespace-insensitive employee id',
-    db.authenticateUser(' lab001 ', '9876540010')?.credentials.employeeId === 'LAB001');
-  ok('formatted mobile with same 10 digits accepted',
-    db.authenticateUser('SUP001', '98123 45678')?.credentials.employeeId === 'SUP001');
-  ok('wrong mobile rejected', db.authenticateUser('SUP001', '9876540010') === null);
-  ok('wrong employee id rejected', db.authenticateUser('LAB099', '9876540010') === null);
-  ok('empty inputs rejected', db.authenticateUser('', '') === null);
-  ok('null inputs rejected', db.authenticateUser(null, null) === null);
+  fetchCalls = [];
+  fetchResponse = {
+    ok: true,
+    status: 200,
+    json: {
+      access_token: 'at-123',
+      refresh_token: 'rt-456',
+      expires_at: 1900000000,
+      user: { id: 'u-1', phone: '+919876543210' },
+    },
+  };
+  const session = await loginWithPhone('9876543210', 'SUAB-1024');
+  ok('login resolves with the session body',
+    session?.access_token === 'at-123' && session?.user?.id === 'u-1');
+  ok('exactly one fetch call', fetchCalls.length === 1, String(fetchCalls.length));
+  const call = fetchCalls[0];
+  ok('POSTs to the /functions/v1/auth endpoint',
+    String(call.url).endsWith('/functions/v1/auth'), String(call.url));
+  ok('method is POST', call.options?.method === 'POST');
+  ok('Content-Type is application/json',
+    call.options?.headers?.['Content-Type'] === 'application/json');
+  ok('apikey header is present', 'apikey' in (call.options?.headers ?? {}));
+  const body = JSON.parse(call.options?.body ?? '{}');
+  ok('body sends phone + password (Employee ID)',
+    body.phone === '9876543210' && body.password === 'SUAB-1024',
+    JSON.stringify(body));
+  const saved = JSON.parse(store.get('suab.supabaseAuth') ?? 'null');
+  ok('session tokens persisted (suab.supabaseAuth)',
+    saved?.accessToken === 'at-123' && saved?.refreshToken === 'rt-456'
+      && saved?.expiresAt === 1900000000,
+    JSON.stringify(saved));
+  ok('getSupabaseAuth() reads the persisted session back',
+    getSupabaseAuth()?.accessToken === 'at-123');
 }
 
-// 3) THE BUG: a valid document with an EMPTY users collection.
+// 3) loginWithPhone — invalid credentials vs other failures.
+{
+  store.clear();
+  fetchCalls = [];
+  fetchResponse = {
+    ok: false,
+    status: 401,
+    json: { error: 'invalid_credentials', msg: 'Invalid login credentials' },
+  };
+  let msg = '';
+  try { await loginWithPhone('9876543210', 'WRONG-ID'); }
+  catch (err) { msg = err?.message ?? ''; }
+  ok('401 invalid_credentials → friendly message',
+    msg.includes('Invalid mobile number or Employee ID'), msg);
+  ok('no tokens persisted on a failed login',
+    store.get('suab.supabaseAuth') == null, String(store.get('suab.supabaseAuth')));
+
+  fetchResponse = { ok: false, status: 500, json: { error: 'server_error' } };
+  msg = '';
+  try { await loginWithPhone('9876543210', 'SUAB-1024'); }
+  catch (err) { msg = err?.message ?? ''; }
+  ok('5xx → generic retry message', msg.includes('Something went wrong'), msg);
+
+  fetchResponse = { reject: new Error('network down') };
+  msg = '';
+  try { await loginWithPhone('9876543210', 'SUAB-1024'); }
+  catch (err) { msg = err?.message ?? ''; }
+  ok('network failure → generic retry message',
+    msg.includes('Something went wrong'), msg);
+
+  fetchResponse = null;
+}
+
+// 4) THE ROSTER GUARD: a valid document with an EMPTY users collection.
 {
   const broken = {
     version: 3,
@@ -135,7 +198,7 @@ console.log('# login/auth seam test');
     dbCore.ensureSeededUsers(dbCore.migrateDb(noUsersKey)).collections.users.length === 11);
 }
 
-// 4) Role routing (validation.js) — the redirect decision.
+// 5) Role routing (validation.js) — the redirect decision.
 {
   ok("getRoleForEmployeeId('SUP001') === 'supervisor'",
     getRoleForEmployeeId('SUP001') === 'supervisor');
@@ -148,8 +211,8 @@ console.log('# login/auth seam test');
   ok('null id falls back to labour', getRoleForEmployeeId(null) === 'labour');
 }
 
-// 5) getDb() end-to-end on the stub: a STORED userless document is healed
-//    on read — the exact browser-side path that used to break login.
+// 6) getDb() end-to-end on the stub: a STORED userless document is healed
+//    on read — the exact browser-side path that keeps the roster healthy.
 {
   store.clear();
   store.set('suab.db', JSON.stringify({
@@ -159,18 +222,16 @@ console.log('# login/auth seam test');
   const users = db.getUsers();
   ok('getDb() heals a stored userless document (11 users)',
     users.length === 11, String(users.length));
-  ok('healed getDb() authenticates SUP001',
-    db.authenticateUser('SUP001', '9812345678')?.role === 'supervisor');
-  ok('healed getDb() authenticates LAB001',
-    db.authenticateUser('LAB001', '9876540010')?.role === 'labour');
+  ok('healed roster routes SUP001 → supervisor',
+    getRoleForEmployeeId('SUP001') === 'supervisor');
+  ok('healed roster routes LAB001 → labour',
+    getRoleForEmployeeId('LAB001') === 'labour');
   // The healed document is also written back so the next read is clean.
-  const persisted = JSON.parse(store.get('suab.db'));
   ok('healed document persisted back to storage',
-    JSON.parse(store.get('suab.db') ?? '{}')?.collections?.users?.length === 11
-      || persisted.collections.users.length === 11);
+    JSON.parse(store.get('suab.db') ?? '{}')?.collections?.users?.length === 11);
 }
 
-// 6) Regression: unrelated collections survive the repair untouched.
+// 7) Regression: unrelated collections survive the repair untouched.
 {
   store.clear();
   const seeded = dbCore.seedDb();

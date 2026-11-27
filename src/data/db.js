@@ -1,19 +1,20 @@
 /**
  * db.js — a lightweight, schema-versioned data layer on localStorage.
  *
- * WHY: the app has no backend yet, but login must authenticate against a
- * real set of accounts (labourers + a supervisor) instead of accepting any
- * well-formatted pair. Everything lives under ONE namespaced root key
+ * WHY: the app keeps a local roster of accounts (labourers + a supervisor)
+ * for role routing and per-worker records. Authentication itself is
+ * delegated to the Supabase auth API (utils/authApi.js) — this layer never
+ * verifies credentials. Everything lives under ONE namespaced root key
  * ('suab.db') holding a schema-versioned document with TYPED COLLECTIONS
  * (users, attendance) — like a tiny embedded DB. Adding more accounts (or
- * more fields on a record) needs NO schema change: users/auth navigate via
+ * more fields on a record) needs NO schema change: screens navigate via
  * find* helpers, and the version field leaves room for future migrations.
  *
  *   DB = { version: 1,
  *          collections: { users: [User, ...], attendance: [Record, ...] } }
  *
  *   User   = { id: 'usr-001', name: 'Ramesh Kumar', role: 'labour' | 'supervisor',
- *              credentials: { employeeId: 'LAB001', mobile: '9876540010', pin: '1234' } }
+ *              credentials: { employeeId: 'LAB001' } }
  *   Record = { id, userId, employeeId, name, date: 'YYYY-MM-DD', shift,
  *              checkInAt: '…ISO…', workerLat, workerLng, distanceMeters,
  *              status: 'present' } — idempotent: one record per labour per
@@ -151,15 +152,6 @@ export function findUserByEmployeeId(employeeId) {
   );
 }
 
-/** The account for a mobile number (digits only), or null. */
-export function findUserByMobile(mobile) {
-  const digits = (mobile ?? '').replace(/\D/g, '');
-  if (!digits) return null;
-  return (
-    getUsers().find((user) => user.credentials.mobile === digits) ?? null
-  );
-}
-
 /** The account for an internal user id ('usr-001'…), or null. */
 export function findUserById(userId) {
   return getUsers().find((user) => user.id === userId) ?? null;
@@ -182,8 +174,6 @@ export function addUser(user) {
     role: user?.role === USER_ROLES.SUPERVISOR ? USER_ROLES.SUPERVISOR : USER_ROLES.LABOUR,
     credentials: {
       employeeId: (user?.credentials?.employeeId ?? '').trim(),
-      mobile: (user?.credentials?.mobile ?? '').replace(/\D/g, ''),
-      pin: user?.credentials?.pin ?? null,
     },
   };
   const db = getDb();
@@ -210,24 +200,6 @@ export function updateUser(employeeId, patch) {
   return merged;
 }
 
-/**
- * The login flow's front door: match BOTH the Employee ID and the mobile
- * number against one account and return the user, or null when no account
- * has that exact pair. Callers route by `user.role`.
- *
- * Null PINs/passwords are the NORMAL state for every seeded account (the
- * PIN is reserved for a future "set your PIN" flow) — authentication is
- * Employee ID + mobile only, and a null pin never blocks a login. The
- * guards below also keep a malformed credentials object (missing
- * employeeId/mobile) from throwing instead of failing the match.
- */
-export function authenticateUser(employeeId, mobile) {
-  const user = findUserByEmployeeId(employeeId);
-  if (!user) return null;
-  const digits = (mobile ?? '').replace(/\D/g, '');
-  const stored = String(user.credentials?.mobile ?? '').replace(/\D/g, '');
-  return stored && stored === digits ? user : null;
-}
 /* ### endsection-users */
 
 /* ### section-attendance */
@@ -1332,7 +1304,6 @@ export function saveCurrentUser(user) {
     name: user.name,
     role: user.role,
     employeeId: user.credentials?.employeeId ?? '',
-    mobile: user.credentials?.mobile ?? '',
     loginTimestamp: new Date().toISOString(),
     dayKey: todayKey(),
   });

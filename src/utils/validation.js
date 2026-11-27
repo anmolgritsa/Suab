@@ -12,9 +12,6 @@
 
 import { findUserByEmployeeId, USER_ROLES } from '../data/db.js';
 
-/** Example Employee ID shown on the login screen (a seeded labour account). */
-export const DEMO_EMPLOYEE_ID = 'LAB001';
-
 /**
  * Role-based access control: each account's `role` field in the data layer
  * (data/db.js) decides the route — a supervisor account opens the

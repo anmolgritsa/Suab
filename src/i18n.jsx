@@ -60,7 +60,6 @@ const en = {
     loginUseSupervisorId: "Use the ID your supervisor gave you",
     loginPhone: "Phone Number",
     loginEmployeeId: "Employee ID",
-    loginDemoHint: "Demo: any Employee ID works — e.g. {id}",
     loginButton: "Login",
     loginButtonLoading: "Logging in…",
     loginFingerprint: "Use Fingerprint",

@@ -1,48 +1,39 @@
 /**
  * authApi.js — Supabase login: mobile number + Employee ID.
  *
- * Credentials and keys come from .env (Vite: import.meta.env.VITE_*).
- * The primary attempt sends the requested "email field" format — the mobile
- * number verbatim in the `email` field and the Employee ID as the `password`
- * (e.g. {"email":"9812345678","password":"SUB001"}). Auth users registered
- * as PHONE users (the current roster) reject that grant, so the same
- * credentials are retried once as the phone grant (E.164 `phone` field).
- * The session (JWT) returned by a successful login is persisted so later
- * API calls — the map location check that also runs after an app-lock
- * unlock, long after the login itself — can authenticate (utils/mapApi.js).
+ * The credentials typed on the LoginScreen are POSTed to the project's
+ * `auth` edge function, which verifies them against the Supabase auth
+ * users (phone provider) and answers with the worker's session:
+ *
+ *   POST {VITE_SUPABASE_URL}/functions/v1/auth
+ *   apikey: <VITE_SUPABASE_ANON_KEY>   (from .env — never hardcoded)
+ *   { "phone": "<mobile number>", "password": "<Employee ID>" }
+ *
+ * A successful response is a Supabase session (access_token, refresh_token,
+ * expires_at, user…). The tokens are persisted (utils/storage.js
+ * saveSupabaseAuth) so later API calls — the map location check that also
+ * runs after an app-lock unlock, long after the login itself — can
+ * authenticate (utils/mapApi.js and every other edge-function client).
+ *
+ * Invalid credentials (401 / error_code "invalid_credentials") surface as a
+ * friendly message on the login form; every other failure (network error,
+ * 5xx, malformed response) surfaces as a generic retry message.
  */
 
 import { saveSupabaseAuth } from './storage.js'
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
+// Optional chaining keeps the module importable outside Vite (node tests),
+// where import.meta.env is undefined; the Vite build always injects it.
+const SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL
+const SUPABASE_ANON_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY
 
 const INVALID_CREDENTIALS_MESSAGE =
   'Invalid mobile number or Employee ID — check your supervisor-issued credentials'
 const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.'
 
-// Supabase expects E.164 format: strip any leading +91/91/0, then prepend +91.
-function normalizePhone(phone) {
-  return `+91${String(phone).replace(/^(\+?91|0)/, '')}`
-}
+const AUTH_ENDPOINT = `${SUPABASE_URL}/functions/v1/auth`
 
-const TOKEN_URL = `${SUPABASE_URL}/auth/v1/token?grant_type=password`
-
-/** POST the password grant once; resolves { ok, data } (data = parsed JSON). */
-async function requestToken(body) {
-  const res = await fetch(TOKEN_URL, {
-    method: 'POST',
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  })
-  const data = await res.json().catch(() => null)
-  return { ok: res.ok, data }
-}
-
-/** True when the grant came back "invalid credentials" (wrong user/password). */
+/** True when the API rejected the credentials themselves (wrong user/password). */
 function rejectedCredentials(result) {
   const d = result.data ?? {}
   const reason = `${d.error ?? ''} ${d.error_code ?? ''} ${d.msg ?? ''} ${d.error_description ?? ''}`
@@ -50,26 +41,23 @@ function rejectedCredentials(result) {
 }
 
 /**
- * POST {SUPABASE_URL}/auth/v1/token?grant_type=password
- *
- * Attempt 1 — the requested email-field format: the mobile number verbatim
- * in the `email` field, the Employee ID as the `password`
- * ({"email":"9812345678","password":"SUB001"}).
- * Attempt 2 — only when attempt 1 is rejected as invalid credentials: the
- * same credentials as the phone grant (E.164 `phone` field), which is what
- * phone-registered auth users validate against.
- *
- * Resolves with the session data on success; throws an Error with a
- * user-friendly message on invalid credentials, API errors or network
- * failures.
+ * POST {VITE_SUPABASE_URL}/functions/v1/auth with the mobile number and the
+ * Employee ID exactly as entered on the login form. Resolves with the
+ * session data on success; throws an Error with a user-friendly message on
+ * invalid credentials, API errors or network failures.
  */
 export async function loginWithPhone(phone, password) {
   let result
   try {
-    result = await requestToken({ email: phone, password })
-    if (rejectedCredentials(result)) {
-      result = await requestToken({ phone: normalizePhone(phone), password })
-    }
+    const res = await fetch(AUTH_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ phone, password }),
+    })
+    result = { ok: res.ok, data: await res.json().catch(() => null) }
   } catch {
     throw new Error(GENERIC_ERROR_MESSAGE)
   }
@@ -82,7 +70,8 @@ export async function loginWithPhone(phone, password) {
   }
 
   // Keep the Supabase session so the map location check (utils/mapApi.js)
-  // can authenticate as this worker after login and app-lock unlocks.
+  // and every other edge-function client can authenticate as this worker
+  // after login and app-lock unlocks.
   saveSupabaseAuth({
     accessToken: result.data?.access_token ?? null,
     refreshToken: result.data?.refresh_token ?? null,

@@ -202,10 +202,10 @@ export async function createSyncServer({ file = DEFAULT_DATA_FILE } = {}) {
         return true;
       }
       db = migrateDb(body.db);
-      // Login guard: a document with an EMPTY users collection would lock
-      // every worker out (authenticateUser finds nobody). Repair it the
-      // same way the browser's getDb() does, so the shared file can never
-      // hold a userless document again.
+      // Roster guard: a document with an EMPTY users collection would leave
+      // the app with no accounts to route by. Repair it the same way the
+      // browser's getDb() does, so the shared file can never hold a
+      // userless document again.
       db = ensureSeededUsers(db);
       // Work-update media: any data URL inside an update's media array is
       // written to data/work-uploads/ and replaced with its served URL path,
