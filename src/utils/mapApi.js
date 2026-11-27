@@ -13,8 +13,10 @@
 
 import { getSupabaseAuth, saveSupabaseAuth } from './storage.js'
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
+// Optional chaining keeps the module importable outside Vite (node tests),
+// where import.meta.env is undefined; the Vite build always injects it.
+const SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL
+const SUPABASE_ANON_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY
 const MAP_ENDPOINT = `${SUPABASE_URL}/functions/v1/map`
 const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.'
 

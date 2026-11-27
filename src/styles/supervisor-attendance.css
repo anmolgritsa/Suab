@@ -221,3 +221,89 @@
   background: #fdeedd;
   color: #8a5a10;
 }
+
+/* ---- day summary: Total Present + Total Employees (the API's summary) ----
+   Two compact stat chips between the date strip and the roster — the same
+   card language as the roster rows (white card, soft border + shadow), with
+   the app's green/blue accents matching the avatar palette. */
+.supat__summary {
+  display: flex;
+  gap: 10px;
+}
+
+.supat__stat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 10px;
+  border-radius: var(--radius-input);
+  border: 1.5px solid var(--border);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+
+.supat__stat-value {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.supat__stat-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--text-soft);
+}
+
+/* Present count — the roster's green. */
+.supat__stat--present {
+  background: #e2f6e9;
+  border-color: #bfe8cd;
+}
+
+.supat__stat--present .supat__stat-value,
+.supat__stat--present .supat__stat-label {
+  color: #1d7a46;
+}
+
+/* Roster size — the app's primary blue (same pairing as the blue avatar). */
+.supat__stat--total {
+  background: var(--blue-soft);
+  border-color: var(--blue);
+}
+
+.supat__stat--total .supat__stat-value,
+.supat__stat--total .supat__stat-label {
+  color: var(--blue);
+}
+
+/* ---- loading / empty / error states ----
+   Same pattern as the Machine Allotment screen's .allot__state: the shared
+   spinner re-themed to the primary blue, a quiet message, and (on error) a
+   retry button. */
+.supat__state {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 26px 0 8px;
+  text-align: center;
+}
+
+.supat__state .loc-spinner {
+  --att: var(--blue);
+  --att-soft: var(--blue-soft);
+  margin-top: 0;
+}
+
+.supat__state-text {
+  font-size: 14px;
+  color: var(--text-soft);
+  line-height: 1.45;
+  max-width: 280px;
+}
