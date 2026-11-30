@@ -233,3 +233,94 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* ---- loading / error states ----
+   Same pattern as the attendance screen's .supat__state: the shared
+   spinner re-themed to the primary blue, a quiet message and (on error)
+   a retry button. */
+.suprep__state {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 26px 0 8px;
+  text-align: center;
+}
+
+.suprep__state .loc-spinner {
+  --att: var(--blue);
+  --att-soft: var(--blue-soft);
+  margin-top: 0;
+}
+
+.suprep__state-text {
+  font-size: 14px;
+  color: var(--text-soft);
+  line-height: 1.45;
+  max-width: 280px;
+}
+
+/* ---- expanded detail extras: the assignment title + status chip, the
+   product-type row, the labourer's notes and the attachment link ---- */
+.suprep__job {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.suprep__job strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.suprep__status {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+.suprep__status--blue {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.suprep__status--amber {
+  background: #fdeedd;
+  color: #8a5a10;
+}
+
+.suprep__status--green {
+  background: #e2f6e9;
+  color: #1d7a46;
+}
+
+.suprep__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.suprep__meta--notes {
+  font-style: italic;
+  color: var(--text);
+}
+
+.suprep__attach {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--blue);
+  text-decoration: none;
+}

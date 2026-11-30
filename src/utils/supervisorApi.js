@@ -1,7 +1,7 @@
 /**
  * supervisorApi.js — the Supervisor edge-function client (Supabase).
  *
- * Two GETs and one POST, one shared auth flow:
+ * Three GETs and one POST, one shared auth flow:
  *  - fetchLabourersCheckIn(dateKey)  the attendance sheet — every labourer's
  *                                    record for that day (labour_name,
  *                                    employee_code, phone, check_in,
@@ -21,10 +21,18 @@
  *                                    machine, job details, raw materials,
  *                                    finished products with dimensions)
  *                                    to /supervisor/assignments
+ *  - fetchWorkHistory()              every labourer's submitted work record
+ *                                    (labour, assignment, successful/
+ *                                    rejected/reusable counts, notes,
+ *                                    attachment, submitted_at); feeds the
+ *                                    supervisor Reports screen
  *
  * All calls read the same Supabase session the login and map gate use — no
- * separate auth flow. An expired token is refreshed once and the call
- * retried, mirroring utils/assignmentsApi.js.
+ * separate auth flow and no hardcoded token: the Bearer JWT is read from
+ * the saved session at request time, refreshed up front when it has
+ * expired (and again on a 401), and every GET also carries the Supabase
+ * `apikey` header. With no valid token the call fails before anything is
+ * sent. Mirrors utils/assignmentsApi.js.
  */
 
 import { refreshAuth } from './mapApi.js'
@@ -33,9 +41,11 @@ import { getSupabaseAuth } from './storage.js'
 // Optional chaining keeps the module importable outside Vite (node tests),
 // where import.meta.env is undefined; the Vite build always injects it.
 const SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL
+const SUPABASE_ANON_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY
 const CHECKINS_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/labourers-checkin`
 const FINISHED_PRODUCTS_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/finished-products`
 const ASSIGNMENTS_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/assignments`
+const WORK_HISTORY_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/work-history`
 const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.'
 
 /** Error codes the supervisor screens map to friendly, translated messages. */
@@ -49,12 +59,17 @@ function fail(code, message) {
   return error
 }
 
-/** One GET to a supervisor edge function with the supervisor's JWT. */
+/** One GET to a supervisor edge function — the supervisor's current JWT as
+ *  the Bearer token plus the Supabase `apikey` header (the publishable anon
+ *  key, the same header utils/mapApi.js sends). */
 async function getFromEndpoint(endpoint, token, query = '') {
   try {
     return await fetch(`${endpoint}${query}`, {
       method: 'GET',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        apikey: SUPABASE_ANON_KEY,
+      },
     })
   } catch {
     throw fail(SUPERVISOR_ERROR.API, GENERIC_ERROR_MESSAGE)
@@ -77,16 +92,38 @@ async function postToEndpoint(endpoint, token, payload) {
   }
 }
 
-/** Shared flow: fetch → on 401 refresh the session once → retry. Resolves
- * with the parsed body (the caller picks apart data/summary). */
-async function fetchSupervisorData(endpoint, query = '') {
+/** The access token for THIS request, read fresh from the saved Supabase
+ *  session (never hardcoded or cached across calls). When the saved token
+ *  has already expired it is refreshed up front, so the request never goes
+ *  out with a stale JWT; when no valid token can be obtained the error is
+ *  thrown BEFORE anything is sent. A missing/unparsable expiry is treated
+ *  as "unknown" — the saved token is sent and the 401 flow below refreshes. */
+async function currentAccessToken() {
   const auth = getSupabaseAuth()
   if (!auth?.accessToken) throw fail(SUPERVISOR_ERROR.API, GENERIC_ERROR_MESSAGE)
 
-  let res = await getFromEndpoint(endpoint, auth.accessToken, query)
+  const expiresAt = Number(auth.expiresAt) // Supabase stamps it in seconds
+  if (!Number.isFinite(expiresAt) || expiresAt <= 0) return auth.accessToken
+  if (expiresAt * 1000 > Date.now()) return auth.accessToken
+
+  await refreshAuth()
+  const fresh = getSupabaseAuth()
+  if (!fresh?.accessToken) throw fail(SUPERVISOR_ERROR.API, GENERIC_ERROR_MESSAGE)
+  return fresh.accessToken
+}
+
+/** Shared flow: resolve the current token → fetch → on 401 refresh the
+ * session once → retry. Resolves with the parsed body (the caller picks
+ * apart data/summary). */
+async function fetchSupervisorData(endpoint, query = '') {
+  const token = await currentAccessToken()
+
+  let res = await getFromEndpoint(endpoint, token, query)
   if (res.status === 401) {
     await refreshAuth()
-    res = await getFromEndpoint(endpoint, getSupabaseAuth()?.accessToken, query)
+    const fresh = getSupabaseAuth()
+    if (!fresh?.accessToken) throw fail(SUPERVISOR_ERROR.API, GENERIC_ERROR_MESSAGE)
+    res = await getFromEndpoint(endpoint, fresh.accessToken, query)
   }
 
   const data = await res.json().catch(() => null)
@@ -129,6 +166,22 @@ export async function fetchLabourersCheckIn(dateKey = null) {
         }
       : null
   return { labourers, summary }
+}
+
+/**
+ * Every labourer's submitted work history — the supervisor Reports screen.
+ * Resolves with the API's `data` array — each record:
+ *   { id, labour: { id, name, employee_code },
+ *     assignment: { id, title, machine_number, product_type,
+ *                   quantity_target, status },
+ *     quantity_successful, quantity_rejected, quantity_reusable,
+ *     attachment_url, notes, submitted_at }
+ * Throws an Error with a `code` from SUPERVISOR_ERROR so the screen can
+ * show the right message.
+ */
+export async function fetchWorkHistory() {
+  const data = await fetchSupervisorData(WORK_HISTORY_ENDPOINT)
+  return Array.isArray(data?.data) ? data.data : []
 }
 
 /**
