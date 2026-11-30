@@ -613,6 +613,35 @@
   background: var(--coral);
 }
 
+/* Loading / error / empty states for the API-fed sections (employee
+   roster, raw materials, finished products, history). */
+.supa__state {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.supa__state--error p {
+  margin: 0 0 8px;
+  color: var(--coral);
+}
+
+.supa__retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: none;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
 /* ==========================================================================
    Labour home — assigned-job banner (.labour-job__*)
    --------------------------------------------------------------------------

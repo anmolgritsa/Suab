@@ -1,0 +1,385 @@
+{
+  "meta": {
+    "generatedAt": "2026-11-30T06:48:00.000Z",
+    "description": "Data collected from the supervisor-side work assignment page ('Assign Machine') of the SUAB app",
+    "page": {
+      "screen": "SupervisorAssignMachineScreen",
+      "screenFile": "src/screens/SupervisorAssignMachineScreen.jsx",
+      "route": "supervisor-assign",
+      "routeDefinition": "src/App.jsx — case 'supervisor-assign' (line ~495)",
+      "entryPoint": "Supervisor Dashboard 'Assign Machine' action card (supervisor Employee ID 9977)",
+      "stylesheet": "src/styles/supervisor-assign.css",
+      "layoutTopToBottom": [
+        "top bar (SUAB logo + language dropdown)",
+        "back chip (returns to supervisor dashboard)",
+        "title 'Assign Machine' + hint",
+        "preset jobs dropdown (auto-fills the whole form)",
+        "employee roster with Assigned/Not-Assigned badges",
+        "machine dropdown color-coded by status",
+        "job details (title, description, product type, quantity, rate, due date, supervisor)",
+        "raw materials repeater",
+        "finished products repeater with nested dimensions",
+        "priority chips (Normal / High / Urgent)",
+        "preview summary card with Confirm / Back",
+        "recent assignments history (last 4 shown)",
+        "shared SupervisorBottomNav"
+      ]
+    },
+    "dataSources": [
+      {
+        "file": "src/data/assignments.js",
+        "provides": [
+          "EMPLOYEE_ROSTER (workers)",
+          "MACHINE_LIST + DEFAULT_MACHINE_STATUSES",
+          "ASSIGNMENT_MATERIALS",
+          "DEFAULT_OUTPUT_DETAILS",
+          "PRIORITY_OPTIONS",
+          "seedAssignments() demo history",
+          "localStorage persistence (keys suab.assignments, suab.machineStatuses)"
+        ]
+      },
+      {
+        "file": "src/data/jobPresets.js",
+        "provides": ["JOB_PRESETS — six built-in job templates that auto-fill the form"]
+      },
+      {
+        "file": "src/utils/assignmentsApi.js",
+        "provides": ["createAssignment() — POST on submit", "fetchAssignments() — GET (labour side)"]
+      },
+      {
+        "file": "src/utils/storage.js",
+        "provides": ["todayKey()", "getSession() — prefills the supervisor field"]
+      }
+    ]
+  },
+  "api": {
+    "type": "supabase-edge-function",
+    "endpoint": "https://ooyidpdgnelhxpoxjlkv.supabase.co/functions/v1/assignments",
+    "endpointSource": "src/utils/assignmentsApi.js — ASSIGNMENTS_ENDPOINT = `${VITE_SUPABASE_URL}/functions/v1/assignments`",
+    "env": {
+      "VITE_SUPABASE_URL": "https://ooyidpdgnelhxpoxjlkv.supabase.co",
+      "source": ".env"
+    },
+    "auth": "Authorization: Bearer <Supabase access token> — session from utils/authApi.js stored at localStorage key 'suab.supabaseAuth'; an expired (401) token is refreshed once via refreshAuth() and the call retried",
+    "methods": {
+      "GET": "fetchAssignments() — the signed-in worker's assignment; response shape { data: [...] } (empty array when none). Used by the labour side after check-in, not by this screen.",
+      "POST": "createAssignment(payload) — the supervisor's assignment submit; response shape { data: { ...record } }. On API failure the error toast shows and the form is kept for retry."
+    },
+    "edgeFunctionInRepo": false,
+    "note": "The edge function itself is hosted on Supabase and is NOT part of this codebase (nothing under server/ or supabase/functions/). Only the client is in the repo. The POST payload schema is captured below under formSchema.apiPayload."
+  },
+  "workers": {
+    "source": "src/data/assignments.js — EMPLOYEE_ROSTER",
+    "renderedAs": "employee roster rows: avatar initials, name, employee ID, status badge (green 'Assigned · M-xx' / amber 'Not Assigned'); tapping a row selects the worker",
+    "count": 5,
+    "list": [
+      { "id": "9988", "name": "Ramesh Kumar", "initials": "RK", "currentAssignment": null, "badge": "Not Assigned" },
+      { "id": "SUAB-1024", "name": "Amit Sharma", "initials": "AS", "currentAssignment": null, "badge": "Not Assigned" },
+      { "id": "SUAB-1031", "name": "Sunita Devi", "initials": "SD", "currentAssignment": { "machineId": "M-02", "dayKey": "<today>" }, "badge": "Assigned · M-02" },
+      { "id": "SUAB-1055", "name": "Vijay Singh", "initials": "VS", "currentAssignment": { "machineId": "M-03", "dayKey": "<today>" }, "badge": "Assigned · M-03" },
+      { "id": "SUAB-1062", "name": "Pooja Patel", "initials": "PP", "currentAssignment": null, "badge": "Not Assigned" }
+    ],
+    "note": "currentAssignment/badge are derived at render time by getEmployeeAssignment() against the seeded demo assignments for today's dayKey (local YYYY-MM-DD); they change as assignments are created."
+  },
+  "machines": {
+    "source": "src/data/assignments.js — MACHINE_LIST + DEFAULT_MACHINE_STATUSES (persisted at localStorage key 'suab.machineStatuses')",
+    "renderedAs": "machine dropdown color-coded by status; the first available machine is auto-suggested when a worker is picked (skipping a reassigning worker's current machine); maintenance machines are never suggested",
+    "count": 4,
+    "list": [
+      { "id": "M-01", "name": "Machine 01", "status": "available" },
+      { "id": "M-02", "name": "Machine 02", "status": "assigned" },
+      { "id": "M-03", "name": "Machine 03", "status": "assigned" },
+      { "id": "M-04", "name": "Machine 04", "status": "maintenance" }
+    ],
+    "statusValues": ["available", "assigned", "maintenance"],
+    "statusLabelKeys": {
+      "available": "supAssignStAvailable",
+      "assigned": "supAssignStAssigned",
+      "maintenance": "supAssignStMaintenance"
+    },
+    "note": "Statuses are the shipped defaults merged with whatever is saved on the device (getMachineStatuses()); a confirmed assignment flips its machine to 'assigned' and frees the worker's previous machine."
+  },
+  "assignments": {
+    "source": "src/data/assignments.js — seedAssignments() (written to localStorage key 'suab.assignments' on first read)",
+    "renderedAs": "'Recent assignments' history section, newest first (the store keeps the last 20)",
+    "recordShape": [
+      "id",
+      "employeeId",
+      "employeeName",
+      "machineId",
+      "material",
+      "output { length, width, thickness, weight, targetQuantity }",
+      "priority",
+      "assignedAt",
+      "dayKey",
+      "demo (true for the seeds)"
+    ],
+    "seeded": [
+      {
+        "id": "asg-demo-1",
+        "employeeId": "SUAB-1031",
+        "employeeName": "Sunita Devi",
+        "machineId": "M-02",
+        "material": "Stainless Steel Sheets",
+        "output": { "length": "6000 mm", "width": "1250 mm", "thickness": "0.5 mm", "weight": "2.5 t", "targetQuantity": 500 },
+        "priority": "normal",
+        "assignedAt": "<today>T03:00:00.000Z",
+        "dayKey": "<today>",
+        "demo": true
+      },
+      {
+        "id": "asg-demo-2",
+        "employeeId": "SUAB-1055",
+        "employeeName": "Vijay Singh",
+        "machineId": "M-03",
+        "material": "Stainless Steel Welded Pipes & Tubes",
+        "output": { "length": "6000 mm", "width": "1250 mm", "thickness": "0.5 mm", "weight": "2.5 t", "targetQuantity": 500 },
+        "priority": "high",
+        "assignedAt": "<today>T03:45:00.000Z",
+        "dayKey": "<today>",
+        "demo": true
+      }
+    ],
+    "note": "assignedAt/dayKey are stamped with todayKey() at first read, so the dates are dynamic (local YYYY-MM-DD), not fixed values. New submissions are unshifted with id 'asg-<epoch-ms>'."
+  },
+  "options": {
+    "rawMaterialChoices": {
+      "source": "src/data/assignments.js — ASSIGNMENT_MATERIALS (material dropdowns; no free typing)",
+      "values": [
+        "Stainless Steel Welded Pipes & Tubes",
+        "Stainless Steel Sheets",
+        "Stainless Steel Rods",
+        "Stainless Steel Coils"
+      ]
+    },
+    "priorities": {
+      "source": "src/data/assignments.js — PRIORITY_OPTIONS (color-coded chips; default 'normal')",
+      "values": [
+        { "id": "normal", "labelKey": "supAssignNormal" },
+        { "id": "high", "labelKey": "supAssignHigh" },
+        { "id": "urgent", "labelKey": "supAssignUrgent" }
+      ]
+    },
+    "unitDropdowns": {
+      "source": "src/screens/SupervisorAssignMachineScreen.jsx (module constants, lines 94–96)",
+      "materialUnits": ["kg", "t", "m", "pcs", "l"],
+      "productUnits": ["pcs", "kg", "t", "m"],
+      "dimensionUnits": ["mm", "cm", "m", "in"]
+    },
+    "defaultOutputDetails": {
+      "source": "src/data/assignments.js — DEFAULT_OUTPUT_DETAILS (prefilled demo product dimensions, editable)",
+      "length": "6000 mm",
+      "width": "1250 mm",
+      "thickness": "0.5 mm",
+      "weight": "2.5 t",
+      "targetQuantity": 500
+    }
+  },
+  "formSchema": {
+    "source": "src/screens/SupervisorAssignMachineScreen.jsx — form state (lines 128–145), validate() (lines 346–376), buildPayload() (lines 382–414)",
+    "flow": "preset → worker → machine → job details → raw materials → finished products → priority → preview → confirm",
+    "fields": [
+      { "name": "presetId", "type": "select", "required": false, "note": "'Preset Jobs' dropdown; applying one auto-fills every field below" },
+      { "name": "selectedEmployeeId", "type": "roster-pick", "required": true, "note": "tapping a roster row; drives the Assigned/Not-Assigned badge" },
+      { "name": "machineId", "type": "select", "required": true, "note": "Machine 01–04; first available auto-suggested" },
+      { "name": "title", "type": "text", "required": true },
+      { "name": "description", "type": "textarea", "required": true },
+      { "name": "productType", "type": "text", "required": true },
+      { "name": "quantityTarget", "type": "number", "required": true, "note": "must be > 0" },
+      { "name": "ratePerUnit", "type": "number", "required": false, "note": "null when blank" },
+      { "name": "dueDate", "type": "date", "required": true, "note": "date picker; presets fill today + dueInDays" },
+      { "name": "supervisor", "type": "text", "required": false, "note": "prefilled with the signed-in supervisor's employee ID (getSession())" },
+      { "name": "rawMaterials[]", "type": "repeater", "required": true, "rowFields": ["materialName", "grade", "specification", "quantity (>0)", "quantityUnit"] },
+      { "name": "finishedProducts[]", "type": "repeater", "required": true, "rowFields": ["productName", "grade", "quantityTarget (>0)", "quantityUnit", "dimensions[] { dimensionName, dimensionValue, unit }"], "note": "a dimension row needs name AND value together; fully empty rows are dropped at submit" },
+      { "name": "priority", "type": "chips", "required": true, "default": "normal" }
+    ],
+    "apiPayload": {
+      "note": "exact body POSTed to the assignments edge function (snake_case)",
+      "shape": {
+        "title": "string (trimmed)",
+        "description": "string (trimmed)",
+        "machine_number": "string — e.g. 'M-01'",
+        "product_type": "string (trimmed)",
+        "quantity_target": "number",
+        "rate_per_unit": "number | null",
+        "due_date": "string 'YYYY-MM-DD'",
+        "status": "'assigned' (constant)",
+        "supervisor": "string | null",
+        "raw_materials": [{ "material_name": "string", "grade": "string", "specification": "string", "quantity": "number", "quantity_unit": "string" }],
+        "finished_products": [{ "product_name": "string", "grade": "string", "quantity_target": "number", "quantity_unit": "string", "dimensions": [{ "dimension_name": "string", "dimension_value": "string", "unit": "string" }] }]
+      }
+    },
+    "localRecord": {
+      "note": "on success the same assignment is also written to the local store (data/assignments.js) for the labour banner + history",
+      "shape": { "id": "'asg-<epoch-ms>'", "employeeId": "string", "employeeName": "string", "machineId": "string", "material": "first raw material's name", "output": { "targetQuantity": "number" }, "priority": "string", "assignedAt": "ISO now", "dayKey": "todayKey()" }
+    }
+  },
+  "jobPresets": {
+    "source": "src/data/jobPresets.js — JOB_PRESETS (six built-in templates; selecting one auto-fills the whole form and everything stays editable afterwards)",
+    "count": 6,
+    "list": [
+      {
+        "id": "bolt-size-12",
+        "label": "Bolt Size 12",
+        "title": "Bolt Size 12",
+        "description": "Turn, thread and chamfer M12 hex head bolts on the lathe. Deburr every piece and spot-check thread fit with the go/no-go gauge.",
+        "machineNumber": "M-01",
+        "productType": "Fasteners",
+        "quantityTarget": 500,
+        "ratePerUnit": 5,
+        "dueInDays": 3,
+        "rawMaterials": [
+          { "materialName": "Stainless Steel Rods", "grade": "304", "specification": "12 mm dia round bar", "quantity": 120, "quantityUnit": "kg" }
+        ],
+        "finishedProducts": [
+          {
+            "productName": "Hex Bolt M12",
+            "grade": "304",
+            "quantityTarget": 500,
+            "quantityUnit": "pcs",
+            "dimensions": [
+              { "dimensionName": "Length", "dimensionValue": "30", "unit": "mm" },
+              { "dimensionName": "Diameter", "dimensionValue": "12", "unit": "mm" },
+              { "dimensionName": "Thread Pitch", "dimensionValue": "1.75", "unit": "mm" }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gear-shaft-machining",
+        "label": "Gear Shaft Machining",
+        "title": "Gear Shaft Machining",
+        "description": "Machine gear shafts to drawing: face, turn the bearing seats, cut the keyway and polish the journals. Check runout before batching.",
+        "machineNumber": "M-02",
+        "productType": "Machined Components",
+        "quantityTarget": 200,
+        "ratePerUnit": 18,
+        "dueInDays": 5,
+        "rawMaterials": [
+          { "materialName": "Stainless Steel Rods", "grade": "316", "specification": "25 mm dia round bar", "quantity": 200, "quantityUnit": "kg" }
+        ],
+        "finishedProducts": [
+          {
+            "productName": "Gear Shaft",
+            "grade": "316",
+            "quantityTarget": 200,
+            "quantityUnit": "pcs",
+            "dimensions": [
+              { "dimensionName": "Length", "dimensionValue": "250", "unit": "mm" },
+              { "dimensionName": "Diameter", "dimensionValue": "25", "unit": "mm" },
+              { "dimensionName": "Runout", "dimensionValue": "0.02", "unit": "mm" }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "welding-frame-assembly",
+        "label": "Welding Frame Assembly",
+        "title": "Welding Frame Assembly",
+        "description": "Cut square tube to length, jig-align the frame and weld all four corners. Grind the welds flush and inspect every joint.",
+        "machineNumber": "M-03",
+        "productType": "Fabrication",
+        "quantityTarget": 40,
+        "ratePerUnit": 45,
+        "dueInDays": 7,
+        "rawMaterials": [
+          { "materialName": "Stainless Steel Welded Pipes & Tubes", "grade": "304", "specification": "25 mm square tube, 2 mm wall", "quantity": 60, "quantityUnit": "m" },
+          { "materialName": "Stainless Steel Sheets", "grade": "304", "specification": "2 mm thick sheet", "quantity": 25, "quantityUnit": "kg" }
+        ],
+        "finishedProducts": [
+          {
+            "productName": "Welded Frame",
+            "grade": "304",
+            "quantityTarget": 40,
+            "quantityUnit": "pcs",
+            "dimensions": [
+              { "dimensionName": "Width", "dimensionValue": "600", "unit": "mm" },
+              { "dimensionName": "Height", "dimensionValue": "400", "unit": "mm" },
+              { "dimensionName": "Depth", "dimensionValue": "200", "unit": "mm" }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "sheet-metal-cutting",
+        "label": "Sheet Metal Cutting",
+        "title": "Sheet Metal Cutting",
+        "description": "Guillotine-cut sheet blanks to size from the 1250 mm wide stock. Stack by batch and deburr every edge before inspection.",
+        "machineNumber": "M-01",
+        "productType": "Sheet Metal",
+        "quantityTarget": 800,
+        "ratePerUnit": 3,
+        "dueInDays": 2,
+        "rawMaterials": [
+          { "materialName": "Stainless Steel Sheets", "grade": "304", "specification": "1.5 mm thick, 1250 mm wide", "quantity": 300, "quantityUnit": "kg" }
+        ],
+        "finishedProducts": [
+          {
+            "productName": "Cut Sheet Blank",
+            "grade": "304",
+            "quantityTarget": 800,
+            "quantityUnit": "pcs",
+            "dimensions": [
+              { "dimensionName": "Length", "dimensionValue": "600", "unit": "mm" },
+              { "dimensionName": "Width", "dimensionValue": "250", "unit": "mm" },
+              { "dimensionName": "Thickness", "dimensionValue": "1.5", "unit": "mm" }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pipe-bending",
+        "label": "Pipe Bending",
+        "title": "Pipe Bending",
+        "description": "Bend 20 mm pipe to a 90 degree bend on the tube bender. Check the bend radius with the template and cap the ends after cutting.",
+        "machineNumber": "M-04",
+        "productType": "Pipe Fittings",
+        "quantityTarget": 150,
+        "ratePerUnit": 8,
+        "dueInDays": 4,
+        "rawMaterials": [
+          { "materialName": "Stainless Steel Welded Pipes & Tubes", "grade": "316", "specification": "20 mm dia pipe, 2 mm wall", "quantity": 90, "quantityUnit": "m" }
+        ],
+        "finishedProducts": [
+          {
+            "productName": "Bent Pipe 90°",
+            "grade": "316",
+            "quantityTarget": 150,
+            "quantityUnit": "pcs",
+            "dimensions": [
+              { "dimensionName": "Bend Radius", "dimensionValue": "40", "unit": "mm" },
+              { "dimensionName": "Leg Length", "dimensionValue": "300", "unit": "mm" },
+              { "dimensionName": "Wall Thickness", "dimensionValue": "2", "unit": "mm" }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "coil-slitting",
+        "label": "Coil Slitting",
+        "title": "Coil Slitting",
+        "description": "Slit the wide coil into 50 mm strips on the slitting line. Recoil each strip, band it and label the batch before dispatch.",
+        "machineNumber": "M-02",
+        "productType": "Coil Processing",
+        "quantityTarget": 1200,
+        "ratePerUnit": 2,
+        "dueInDays": 3,
+        "rawMaterials": [
+          { "materialName": "Stainless Steel Coils", "grade": "304", "specification": "0.5 mm thick, 1250 mm wide coil", "quantity": 500, "quantityUnit": "kg" }
+        ],
+        "finishedProducts": [
+          {
+            "productName": "Slit Coil Strip",
+            "grade": "304",
+            "quantityTarget": 1200,
+            "quantityUnit": "pcs",
+            "dimensions": [
+              { "dimensionName": "Width", "dimensionValue": "50", "unit": "mm" },
+              { "dimensionName": "Thickness", "dimensionValue": "0.5", "unit": "mm" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

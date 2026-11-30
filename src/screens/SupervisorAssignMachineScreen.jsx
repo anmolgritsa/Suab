@@ -3,41 +3,45 @@
  *
  * Opened from the Supervisor dashboard's "Assign Machine" action card
  * (App.jsx routes Employee ID 9977 here). The supervisor picks a worker and
- * a machine, then fills the job — either from a built-in preset ("Preset
- * jobs" dropdown, data/jobPresets.js) or by hand — previews the assignment
- * and confirms it.
+ * a machine, picks a catalogue product — the job, raw-material and
+ * finished-product fields auto-fill from the finished-products API and stay
+ * editable — previews the assignment and confirms it.
  *
  * Layout, top to bottom:
  *   1. top bar      SUAB company logo + language dropdown
  *   2. back chip    round back button → the supervisor dashboard
  *   3. title        "Assign Machine" + one-line hint
- *   4. presets      "Preset Jobs" dropdown — six built-in job templates;
- *                   selecting one auto-fills every field below (title,
- *                   machine, product, materials, finished product with
- *                   dimensions) and everything stays editable afterwards
- *   5. employees    compact roster — avatar, name, ID and a status badge
- *                   (green "Assigned · M-xx" / amber "Not Assigned");
- *                   tapping a row selects the worker
+ *   4. live data    both Supervisor APIs (utils/supervisorApi.js) load on
+ *                   open: labourers-checkin fills the employee roster,
+ *                   finished-products fills the catalogue dropdown right
+ *                   after the labour list plus the product/material
+ *                   dropdowns —
+ *                   picking a catalogue product auto-fills the whole form
+ *                   (the job, raw materials, product + dimensions) and
+ *                   everything stays editable. Each API-fed section has
+ *                   its own loading / error / empty state; no demo data
+ *   5. employees    compact roster of today's labourers (the
+ *                   labourers-checkin API) — avatar, name, employee code,
+ *                   phone and a status badge (green "Assigned · M-xx" /
+ *                   "Checked In" / amber "Not Checked In"); tapping a row
+ *                   selects the worker
  *   6. machine      Machine 01–04 dropdown, color-coded by status
  *                   (Available / Assigned / Maintenance) — the first
  *                   available machine is auto-suggested; a worker who is
  *                   already assigned gets the reassign note
- *   7. job details  title, description, product type, target quantity,
- *                   rate per unit (optional), due date (date picker) and
- *                   the supervisor ID (optional, prefilled with the
- *                   signed-in supervisor)
- *   8. materials    raw-materials repeater — material, grade,
+ *   7. materials    raw-materials repeater — material, grade,
  *                   specification, quantity + unit; rows can be added and
  *                   removed
- *   9. products     finished-products repeater — product name, grade,
+ *   8. products     finished-products repeater — product name, grade,
  *                   target quantity + unit, each with a nested dimensions
  *                   list (dimension, value, unit) that can be added and
  *                   removed
- *  10. priority     Normal / High / Urgent color-coded chips
- *  11. preview      summary card (job, employee, machine, materials,
+ *   9. priority     Normal / High / Urgent color-coded chips
+ *  10. preview      summary card (job, employee, machine, materials,
  *                   products, priority) with Confirm / Back
- *  12. history      recent assignments (demo seeds + new ones)
- *  13. bottom nav   the shared SupervisorBottomNav — Home is active,
+ *  11. history      recent assignments confirmed on this screen (the
+ *                   demo seeds are never shown)
+ *  12. bottom nav   the shared SupervisorBottomNav — Home is active,
  *                   Reports opens the reports screen, Alerts opens the
  *                   alerts screen
  *
@@ -59,7 +63,7 @@
  *                     to 'supervisor-alerts')
  */
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import BrandLogo from '../components/BrandLogo.jsx';
 import LanguageDropdown from '../components/LanguageDropdown.jsx';
 import PrimaryButton from '../components/PrimaryButton.jsx';
@@ -67,10 +71,7 @@ import SupervisorBottomNav from '../components/SupervisorBottomNav.jsx';
 import Toast from '../components/Toast.jsx';
 import { useI18n } from '../i18n.jsx';
 import { getSession, todayKey } from '../utils/storage.js';
-import { JOB_PRESETS } from '../data/jobPresets.js';
 import {
-  ASSIGNMENT_MATERIALS,
-  EMPLOYEE_ROSTER,
   MACHINE_LIST,
   PRIORITY_OPTIONS,
   getAssignments,
@@ -81,11 +82,15 @@ import {
 } from '../data/assignments.js';
 import { createAssignment } from '../utils/assignmentsApi.js';
 import {
+  fetchFinishedProducts,
+  fetchLabourersCheckIn,
+} from '../utils/supervisorApi.js';
+import {
   ArrowLeftIcon,
   ChevronDownIcon,
-  ClipboardIcon,
   CogIcon,
   PackageIcon,
+  RefreshIcon,
   XIcon,
 } from '../components/icons.jsx';
 
@@ -95,9 +100,10 @@ const MATERIAL_UNITS = ['kg', 't', 'm', 'pcs', 'l'];
 const PRODUCT_UNITS = ['pcs', 'kg', 't', 'm'];
 const DIMENSION_UNITS = ['mm', 'cm', 'm', 'in'];
 
-/* Blank rows for the two repeaters (and a dimension row). */
+/* Blank rows for the two repeaters (and a dimension row). Material and
+   product names start empty — the supervisor picks from the API's lists. */
 const emptyMaterial = () => ({
-  materialName: ASSIGNMENT_MATERIALS[0],
+  materialName: '',
   grade: '',
   specification: '',
   quantity: '',
@@ -123,9 +129,8 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
   const [assignments, setAssignments] = useState(getAssignments);
   const [machineStatuses, setMachineStatuses] = useState(getMachineStatuses);
 
-  // The form: preset → worker → machine → job details → raw materials →
+  // The form: worker → machine → catalogue product → raw materials →
   // finished products → priority.
-  const [presetId, setPresetId] = useState('');
   const [selectedEmployeeId, setSelectedEmployeeId] = useState(null);
   const [machineId, setMachineId] = useState('');
   const [form, setForm] = useState({
@@ -143,6 +148,86 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
   const [errors, setErrors] = useState({});
   const [previewing, setPreviewing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // Live data from the Supervisor API, fetched automatically when the
+  // screen opens: the labourers with their attendance details (the employee
+  // list) and the finished-product catalogue (the product + raw-material
+  // sections). Each has its own loading / error state so one failing call
+  // never blocks the other.
+  const [labourers, setLabourers] = useState([]);
+  const [labourersLoading, setLabourersLoading] = useState(true);
+  const [labourersError, setLabourersError] = useState(null);
+  const [products, setProducts] = useState([]);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState(null);
+  // The catalogue dropdown right after the labour list: which finished
+  // product (by API id — names can repeat) the supervisor picked to
+  // auto-fill.
+  const [catalogueId, setCatalogueId] = useState('');
+
+  /* ### remote data */
+  // Both lists load on mount (screens remount on navigation, so every visit
+  // fetches fresh data). State is only updated from the promise callbacks —
+  // nothing is set synchronously in the effect body — and the loading flags
+  // start as true from useState. The Retry buttons bump a token to re-run
+  // the matching fetch; each request carries a cancelled guard so a stale
+  // response never overwrites a newer one.
+  const [labourersToken, setLabourersToken] = useState(0);
+  const [productsToken, setProductsToken] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchLabourersCheckIn()
+      .then((sheet) => {
+        if (cancelled) return;
+        setLabourers(sheet.labourers ?? []);
+        setLabourersError(null);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setLabourersError(error.message || t('supAssignLoadError'));
+      })
+      .finally(() => {
+        if (!cancelled) setLabourersLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [t, labourersToken]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchFinishedProducts()
+      .then((catalogue) => {
+        if (cancelled) return;
+        setProducts(catalogue);
+        setProductsError(null);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setProductsError(error.message || t('supAssignLoadError'));
+      })
+      .finally(() => {
+        if (!cancelled) setProductsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [t, productsToken]);
+
+  // Retry handlers — event handlers, so they may set state synchronously;
+  // the token bump re-runs the matching fetch effect.
+  const loadLabourers = useCallback(() => {
+    setLabourersLoading(true);
+    setLabourersError(null);
+    setLabourersToken((n) => n + 1);
+  }, []);
+
+  const loadProducts = useCallback(() => {
+    setProductsLoading(true);
+    setProductsError(null);
+    setProductsToken((n) => n + 1);
+  }, []);
 
   /* ### helpers */
   // Replace {placeholders} in a translated string (same helper as the
@@ -173,55 +258,168 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
         : t('supAssignStAvailable');
   }
 
-  // Today + N days as a local YYYY-MM-DD date string (the preset's due date).
-  function dueDateIn(days) {
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  }
-
-  // The roster with each worker's current assignment attached — the badge
-  // ("Assigned · M-02") and the reassign note both read from it.
-  const employeeRows = EMPLOYEE_ROSTER.map((employee) => ({
-    ...employee,
-    assignment: getEmployeeAssignment(employee.id, assignments),
+  // The labourers from the API with each worker's current assignment
+  // attached — the badge ("Assigned · M-02"), the attendance badge and the
+  // reassign note all read from it.
+  const employeeRows = labourers.map((labourer) => ({
+    id: labourer.id,
+    name: labourer.labour_name,
+    code: labourer.employee_code,
+    phone: labourer.phone,
+    checkIn: labourer.check_in,
+    checkOut: labourer.check_out,
+    status: labourer.status,
+    assignment: getEmployeeAssignment(labourer.id, assignments),
   }));
   const selectedRow = employeeRows.find((row) => row.id === selectedEmployeeId) ?? null;
   const reassigning = Boolean(selectedRow?.assignment);
 
-  /* ### preset */
-  // Applying a preset fills every field — title, description, machine,
-  // product type, quantities, rate, due date, raw materials and finished
-  // products with their dimensions. Everything stays editable afterwards.
-  // The preset's machine is only suggested when it exists in the pool and
-  // is not under maintenance; otherwise the current selection is kept.
-  function handleApplyPreset(id) {
-    setPresetId(id);
-    const preset = JOB_PRESETS.find((p) => p.id === id);
-    if (!preset) return;
-    const machine = MACHINE_LIST.find((m) => m.id === preset.machineNumber);
-    if (machine && (machineStatuses[machine.id] ?? 'available') !== 'maintenance') {
-      setMachineId(machine.id);
+  // Dropdown options built from the finished-products API — the material
+  // names, product names and units are the catalogue's real values (no
+  // hardcoded lists). Units merge the API's values with the standard ones
+  // so a prefilled catalogue unit always has its option.
+  const materialOptions = [
+    ...new Set(
+      products
+        .flatMap((product) => (product.raw_materials ?? []).map((m) => m.material_name))
+        .filter(Boolean),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
+  const productOptions = [
+    ...new Set(products.map((product) => product.product_name).filter(Boolean)),
+  ].sort((a, b) => a.localeCompare(b));
+  const materialUnitOptions = [
+    ...new Set([
+      ...MATERIAL_UNITS,
+      ...products.flatMap((product) =>
+        (product.raw_materials ?? []).map((m) => m.quantity_unit),
+      ),
+    ]),
+  ].filter(Boolean);
+  const productUnitOptions = [
+    ...new Set([...PRODUCT_UNITS, ...products.map((product) => product.quantity_unit)]),
+  ].filter(Boolean);
+  const dimensionUnitOptions = [
+    ...new Set([
+      ...DIMENSION_UNITS,
+      ...products.flatMap((product) => (product.dimensions ?? []).map((d) => d.unit)),
+    ]),
+  ].filter(Boolean);
+
+  // Everything confirmed on this screen, newest first — the demo seeds are
+  // never shown on this screen.
+  const recentAssignments = assignments.filter((item) => !item.demo).slice(0, 4);
+
+  /* ### finished products (API catalogue) */
+  // Picking a catalogue product auto-fills the row — grade, target quantity,
+  // unit and its dimensions — and prefills the raw-materials section with
+  // the product's associated raw materials (the API's raw_materials[]).
+  // The catalogue's quantities are only a starting point: everything stays
+  // editable afterwards.
+  function handleProductSelect(index, productName) {
+    const product = products.find((p) => p.product_name === productName);
+    setFinishedProducts((rows) =>
+      rows.map((row, i) => {
+        if (i !== index) return row;
+        if (!product) return { ...row, productName: '' };
+        return {
+          ...row,
+          productName,
+          grade: product.grade ?? '',
+          quantityTarget:
+            product.quantity_target == null ? '' : String(product.quantity_target),
+          quantityUnit: product.quantity_unit || row.quantityUnit,
+          dimensions: (product.dimensions ?? []).length
+            ? product.dimensions.map((d) => ({
+                dimensionName: d.dimension_name ?? '',
+                dimensionValue:
+                  d.dimension_value == null ? '' : String(d.dimension_value),
+                unit: d.unit || DIMENSION_UNITS[0],
+              }))
+            : [emptyDimension()],
+        };
+      }),
+    );
+    if (product && (product.raw_materials ?? []).length) {
+      setRawMaterials(
+        product.raw_materials.map((m) => ({
+          materialName: m.material_name ?? '',
+          grade: m.grade ?? '',
+          specification: m.specification ?? '',
+          quantity: m.quantity == null ? '' : String(m.quantity),
+          quantityUnit: m.quantity_unit || MATERIAL_UNITS[0],
+        })),
+      );
+      clearSectionError('materials');
     }
+    clearSectionError('products');
+  }
+
+  /* ### catalogue auto-fill (above the raw materials) */
+  // Picking a finished product from the dropdown above the raw materials
+  // fills the whole form from the fetched record — job title, description
+  // (composed from the record's grade + dimensions), product type, target
+  // quantity, the raw-material rows and the finished-product row with its
+  // dimensions.
+  // Everything stays editable afterwards; fields the catalogue doesn't
+  // carry (rate, due date, machine, priority) are left untouched. Selecting
+  // the placeholder again never wipes what the supervisor has typed.
+  function handleCatalogueSelect(id) {
+    setCatalogueId(id);
+    if (!id) return;
+    const product = products.find((p) => p.id === id);
+    if (!product) return;
+    const dims = (product.dimensions ?? []).map((d) => ({
+      dimensionName: d.dimension_name ?? '',
+      dimensionValue: d.dimension_value == null ? '' : String(d.dimension_value),
+      unit: d.unit || DIMENSION_UNITS[0],
+    }));
     setForm((current) => ({
       ...current,
-      title: preset.title,
-      description: preset.description,
-      productType: preset.productType,
-      quantityTarget: String(preset.quantityTarget),
-      ratePerUnit: preset.ratePerUnit == null ? '' : String(preset.ratePerUnit),
-      dueDate: dueDateIn(preset.dueInDays ?? 0),
+      title: product.product_name ?? '',
+      description: [
+        product.grade ? `Grade ${product.grade}` : '',
+        ...dims
+          .filter((d) => d.dimensionName && d.dimensionValue)
+          .map((d) => `${d.dimensionName} ${d.dimensionValue} ${d.unit}`),
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      productType: product.product_name ?? '',
+      quantityTarget:
+        product.quantity_target == null ? '' : String(product.quantity_target),
     }));
-    setRawMaterials(preset.rawMaterials.map((m) => ({ ...m })));
-    setFinishedProducts(
-      preset.finishedProducts.map((p) => ({
-        ...p,
-        quantityTarget: String(p.quantityTarget),
-        dimensions: p.dimensions.map((d) => ({ ...d })),
-      })),
+    setRawMaterials(
+      (product.raw_materials ?? []).length
+        ? product.raw_materials.map((m) => ({
+            materialName: m.material_name ?? '',
+            grade: m.grade ?? '',
+            specification: m.specification ?? '',
+            quantity: m.quantity == null ? '' : String(m.quantity),
+            quantityUnit: m.quantity_unit || MATERIAL_UNITS[0],
+          }))
+        : [emptyMaterial()],
     );
-    setErrors({});
+    setFinishedProducts([
+      {
+        productName: product.product_name ?? '',
+        grade: product.grade ?? '',
+        quantityTarget:
+          product.quantity_target == null ? '' : String(product.quantity_target),
+        quantityUnit: product.quantity_unit || PRODUCT_UNITS[0],
+        dimensions: dims.length ? dims : [emptyDimension()],
+      },
+    ]);
+    setErrors((current) => {
+      const next = { ...current };
+      delete next.title;
+      delete next.description;
+      delete next.productType;
+      delete next.quantityTarget;
+      delete next.materials;
+      delete next.products;
+      return next;
+    });
   }
 
   /* ### employee selection */
@@ -241,17 +439,6 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
       setMachineId(free?.id ?? '');
     }
     setPreviewing(false);
-  }
-
-  /* ### form fields */
-  function handleFormChange(field, value) {
-    setForm((current) => ({ ...current, [field]: value }));
-    setErrors((current) => {
-      if (!(field in current)) return current;
-      const next = { ...current };
-      delete next[field];
-      return next;
-    });
   }
 
   // Clearing a section's error as soon as any of its rows change — the
@@ -338,19 +525,13 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
   }
 
   /* ### validation */
-  // Required: title, description, machine, product type, target quantity,
-  // due date; every material row needs a name + quantity; every product row
-  // a name + target quantity; a dimension row needs name AND value together
-  // (fully empty rows are dropped at submit). rate_per_unit and supervisor
-  // are optional.
+  // Required: machine; every material row needs a name + quantity; every
+  // product row a name + target quantity; a dimension row needs name AND
+  // value together (fully empty rows are dropped at submit). The job fields
+  // (title, description, product type, quantity, due date) have no inputs —
+  // they come from the catalogue auto-fill and get payload fallbacks.
   function validate() {
     const next = {};
-    if (!form.title.trim()) next.title = t('supAssignErrTitle');
-    if (!form.description.trim()) next.description = t('supAssignErrDesc');
-    if (!form.productType.trim()) next.productType = t('supAssignErrProductType');
-    if (!String(form.quantityTarget).trim() || Number(form.quantityTarget) <= 0)
-      next.quantityTarget = t('supAssignErrQty');
-    if (!form.dueDate) next.dueDate = t('supAssignErrDueDate');
     if (!machineId) next.machine = t('supAssignErrMachine');
 
     const materialErrors = rawMaterials.map((m) =>
@@ -375,19 +556,37 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
     return next;
   }
 
+  /* ### job details resolution */
+  // The job-details inputs were removed — the catalogue dropdown fills these
+  // fields and the finished-product rows back them up. A blank job field
+  // falls back to the first (validated) product row and the due date to
+  // today, so the payload and preview stay complete without the section.
+  function resolvedJob() {
+    const first = finishedProducts[0];
+    const fallbackName = first?.productName.trim() || '';
+    return {
+      title: form.title.trim() || fallbackName || 'Work Assignment',
+      description: form.description.trim(),
+      productType: form.productType.trim() || fallbackName,
+      quantityTarget: Number(form.quantityTarget) || Number(first?.quantityTarget) || 0,
+      dueDate: form.dueDate || todayKey(),
+    };
+  }
+
   /* ### payload */
   // The assignments API body — exactly the shape the edge function accepts.
   // Empty dimension rows are dropped; rate_per_unit and supervisor stay
   // null when left blank.
   function buildPayload() {
+    const job = resolvedJob();
     return {
-      title: form.title.trim(),
-      description: form.description.trim(),
+      title: job.title,
+      description: job.description,
       machine_number: machineId,
-      product_type: form.productType.trim(),
-      quantity_target: Number(form.quantityTarget),
+      product_type: job.productType,
+      quantity_target: job.quantityTarget,
       rate_per_unit: String(form.ratePerUnit).trim() === '' ? null : Number(form.ratePerUnit),
-      due_date: form.dueDate,
+      due_date: job.dueDate,
       status: 'assigned',
       supervisor: form.supervisor.trim() || null,
       raw_materials: rawMaterials.map((m) => ({
@@ -441,15 +640,15 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
 
     // Persist locally too: the labour home's assigned-job banner and the
     // history section read the same store (data/assignments.js).
-    const employee = EMPLOYEE_ROSTER.find((e) => e.id === selectedEmployeeId);
+    const employee = labourers.find((l) => l.id === selectedEmployeeId);
     const previous = getEmployeeAssignment(selectedEmployeeId);
     const record = {
       id: `asg-${Date.now()}`,
       employeeId: selectedEmployeeId,
-      employeeName: employee?.name ?? selectedEmployeeId,
+      employeeName: employee?.labour_name ?? selectedEmployeeId,
       machineId,
       material: rawMaterials[0]?.materialName ?? '',
-      output: { targetQuantity: Number(form.quantityTarget) },
+      output: { targetQuantity: resolvedJob().quantityTarget },
       priority,
       assignedAt: new Date().toISOString(),
       dayKey: todayKey(),
@@ -465,7 +664,6 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
     setMachineStatuses(getMachineStatuses());
     setToast(fill(t('supAssignSuccess'), { name: record.employeeName, machine: machineId }));
     // Reset the form for the next assignment.
-    setPresetId('');
     setForm((current) => ({
       ...current,
       title: '',
@@ -477,6 +675,7 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
     }));
     setRawMaterials([emptyMaterial()]);
     setFinishedProducts([emptyProduct()]);
+    setCatalogueId('');
     setPriority('normal');
     setErrors({});
     setPreviewing(false);
@@ -501,57 +700,97 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
       <main className="supa__body">
         {!previewing ? (
           <>
-            {/* 1. Preset jobs — selecting one auto-fills the whole form. */}
-            <section>
-              <label className="supa__label" htmlFor="supa-preset">
-                {t('supAssignPreset')}
-              </label>
-              <div className="supa__select-wrap">
-                <ClipboardIcon size={18} aria-hidden="true" />
-                <select
-                  id="supa-preset"
-                  className="supa__select"
-                  value={presetId}
-                  onChange={(e) => handleApplyPreset(e.target.value)}
-                >
-                  <option value="">{t('supAssignPresetPlaceholder')}</option>
-                  {JOB_PRESETS.map((preset) => (
-                    <option key={preset.id} value={preset.id}>
-                      {preset.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDownIcon size={16} aria-hidden="true" />
-              </div>
-            </section>
-            {/* 2. Employee roster — tap a row to select the worker. */}
+            {/* 1. Employee roster — the labourers from the API; tap a row
+                to select the worker. */}
             <section>
               <h2 className="supa__heading">{t('supAssignEmployee')}</h2>
-              <div className="supa__list">
-                {employeeRows.map((row) => (
-                  <button
-                    type="button"
-                    key={row.id}
-                    className={`supa__emp${selectedEmployeeId === row.id ? ' supa__emp--on' : ''}`}
-                    onClick={() => handleSelectEmployee(row.id)}
-                  >
-                    <span className="supa__avatar" aria-hidden="true">
-                      {initials(row.name)}
-                    </span>
-                    <span className="supa__emp-text">
-                      <strong>{row.name}</strong>
-                      <small>{row.id}</small>
-                    </span>
-                    <span
-                      className={`supa__badge ${row.assignment ? 'supa__badge--on' : 'supa__badge--off'}`}
-                    >
-                      {row.assignment
-                        ? fill(t('supAssignBadgeAssigned'), { machine: row.assignment.machineId })
-                        : t('supAssignBadgeFree')}
-                    </span>
+              {labourersLoading ? (
+                <p className="supa__state">{t('supAssignLoading')}</p>
+              ) : labourersError ? (
+                <div className="supa__state supa__state--error">
+                  <p>{labourersError}</p>
+                  <button type="button" className="supa__retry" onClick={loadLabourers}>
+                    <RefreshIcon size={14} aria-hidden="true" />
+                    {t('supAssignRetry')}
                   </button>
-                ))}
-              </div>
+                </div>
+              ) : employeeRows.length === 0 ? (
+                <p className="supa__state">{t('supAssignNoLabourers')}</p>
+              ) : (
+                <div className="supa__list">
+                  {employeeRows.map((row) => (
+                    <button
+                      type="button"
+                      key={row.id}
+                      className={`supa__emp${selectedEmployeeId === row.id ? ' supa__emp--on' : ''}`}
+                      onClick={() => handleSelectEmployee(row.id)}
+                    >
+                      <span className="supa__avatar" aria-hidden="true">
+                        {initials(row.name)}
+                      </span>
+                      <span className="supa__emp-text">
+                        <strong>{row.name}</strong>
+                        <small>
+                          {row.code}
+                          {row.phone ? ` · ${row.phone}` : ''}
+                        </small>
+                      </span>
+                      <span
+                        className={`supa__badge ${
+                          row.assignment || row.checkIn ? 'supa__badge--on' : 'supa__badge--off'
+                        }`}
+                      >
+                        {row.assignment
+                          ? fill(t('supAssignBadgeAssigned'), { machine: row.assignment.machineId })
+                          : row.checkIn
+                            ? t('supAssignCheckedIn')
+                            : t('supAssignNotCheckedIn')}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+            {/* 2. Finished-product catalogue — the dropdown right after the
+                labour list. Picking a product auto-fills the whole form from
+                the fetched record (job details, raw materials, finished
+                product + dimensions); everything stays editable. */}
+            <section>
+              <label className="supa__label" htmlFor="supa-catalogue">
+                {t('supAssignCatalogueLabel')}
+              </label>
+              {productsLoading ? (
+                <p className="supa__state">{t('supAssignLoading')}</p>
+              ) : productsError ? (
+                <div className="supa__state supa__state--error">
+                  <p>{productsError}</p>
+                  <button type="button" className="supa__retry" onClick={loadProducts}>
+                    <RefreshIcon size={14} aria-hidden="true" />
+                    {t('supAssignRetry')}
+                  </button>
+                </div>
+              ) : products.length === 0 ? (
+                <p className="supa__state">{t('supAssignNoProducts')}</p>
+              ) : (
+                <div className="supa__select-wrap">
+                  <PackageIcon size={18} aria-hidden="true" />
+                  <select
+                    id="supa-catalogue"
+                    className="supa__select"
+                    value={catalogueId}
+                    onChange={(e) => handleCatalogueSelect(e.target.value)}
+                  >
+                    <option value="">{t('supAssignCataloguePlaceholder')}</option>
+                    {products.map((product) => (
+                      <option key={product.id} value={product.id}>
+                        {product.product_name}
+                        {product.grade ? ` · ${product.grade}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDownIcon size={16} aria-hidden="true" />
+                </div>
+              )}
             </section>
             {/* 3. Machine dropdown — color-coded by status; the first
                 available machine is auto-suggested on employee selection. */}
@@ -591,90 +830,23 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
                 </p>
               )}
             </section>
-            {/* 4. Job details — title, description, product type, target
-                quantity, rate (optional), due date, supervisor (optional). */}
-            <section>
-              <h2 className="supa__heading">{t('supAssignJobDetails')}</h2>
-              <div className="supa__field">
-                <label htmlFor="supa-title">{t('supAssignJobTitle')}</label>
-                <input
-                  id="supa-title"
-                  value={form.title}
-                  onChange={(e) => handleFormChange('title', e.target.value)}
-                  className={errors.title ? 'supa__input--error' : undefined}
-                />
-                {errors.title && <p className="supa__err">{errors.title}</p>}
-              </div>
-              <div className="supa__field">
-                <label htmlFor="supa-desc">{t('supAssignDescription')}</label>
-                <textarea
-                  id="supa-desc"
-                  rows={3}
-                  value={form.description}
-                  onChange={(e) => handleFormChange('description', e.target.value)}
-                  className={errors.description ? 'supa__input--error' : undefined}
-                />
-                {errors.description && <p className="supa__err">{errors.description}</p>}
-              </div>
-              <div className="supa__grid">
-                <div className="supa__field">
-                  <label htmlFor="supa-ptype">{t('supAssignProductType')}</label>
-                  <input
-                    id="supa-ptype"
-                    value={form.productType}
-                    onChange={(e) => handleFormChange('productType', e.target.value)}
-                    className={errors.productType ? 'supa__input--error' : undefined}
-                  />
-                  {errors.productType && <p className="supa__err">{errors.productType}</p>}
-                </div>
-                <div className="supa__field">
-                  <label htmlFor="supa-qty">{t('supAssignQtyTarget')}</label>
-                  <input
-                    id="supa-qty"
-                    type="number"
-                    min="1"
-                    value={form.quantityTarget}
-                    onChange={(e) => handleFormChange('quantityTarget', e.target.value)}
-                    className={errors.quantityTarget ? 'supa__input--error' : undefined}
-                  />
-                  {errors.quantityTarget && <p className="supa__err">{errors.quantityTarget}</p>}
-                </div>
-                <div className="supa__field">
-                  <label htmlFor="supa-rate">{t('supAssignRate')}</label>
-                  <input
-                    id="supa-rate"
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    value={form.ratePerUnit}
-                    onChange={(e) => handleFormChange('ratePerUnit', e.target.value)}
-                  />
-                </div>
-                <div className="supa__field">
-                  <label htmlFor="supa-due">{t('supAssignDueDate')}</label>
-                  <input
-                    id="supa-due"
-                    type="date"
-                    value={form.dueDate}
-                    onChange={(e) => handleFormChange('dueDate', e.target.value)}
-                    className={errors.dueDate ? 'supa__input--error' : undefined}
-                  />
-                  {errors.dueDate && <p className="supa__err">{errors.dueDate}</p>}
-                </div>
-                <div className="supa__field supa__field--wide">
-                  <label htmlFor="supa-supervisor">{t('supAssignSupervisor')}</label>
-                  <input
-                    id="supa-supervisor"
-                    value={form.supervisor}
-                    onChange={(e) => handleFormChange('supervisor', e.target.value)}
-                  />
-                </div>
-              </div>
-            </section>
-            {/* 5. Raw materials — repeatable rows, each matching the API's
+            {/* 4. Raw materials — repeatable rows, each matching the API's
                 raw_materials[] entry. */}
             <section>
               <h2 className="supa__heading">{t('supAssignMaterials')}</h2>
+              {productsLoading && <p className="supa__state">{t('supAssignLoading')}</p>}
+              {productsError && (
+                <div className="supa__state supa__state--error">
+                  <p>{productsError}</p>
+                  <button type="button" className="supa__retry" onClick={loadProducts}>
+                    <RefreshIcon size={14} aria-hidden="true" />
+                    {t('supAssignRetry')}
+                  </button>
+                </div>
+              )}
+              {!productsLoading && !productsError && materialOptions.length === 0 && (
+                <p className="supa__state">{t('supAssignNoProducts')}</p>
+              )}
               {rawMaterials.map((row, index) => (
                 <div className="supa__card" key={index}>
                   <div className="supa__card-top">
@@ -699,7 +871,8 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
                           value={row.materialName}
                           onChange={(e) => handleMaterialChange(index, 'materialName', e.target.value)}
                         >
-                          {ASSIGNMENT_MATERIALS.map((option) => (
+                          <option value="">{t('supAssignMaterialPlaceholder')}</option>
+                          {materialOptions.map((option) => (
                             <option key={option} value={option}>
                               {option}
                             </option>
@@ -742,7 +915,7 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
                         value={row.quantityUnit}
                         onChange={(e) => handleMaterialChange(index, 'quantityUnit', e.target.value)}
                       >
-                        {MATERIAL_UNITS.map((u) => (
+                        {materialUnitOptions.map((u) => (
                           <option key={u} value={u}>
                             {u}
                           </option>
@@ -759,10 +932,23 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
                 + {t('supAssignAddMaterial')}
               </button>
             </section>
-            {/* 6. Finished products — repeatable cards, each with a nested
+            {/* 5. Finished products — repeatable cards, each with a nested
                 dimensions list (the API's finished_products[].dimensions[]). */}
             <section>
               <h2 className="supa__heading">{t('supAssignProducts')}</h2>
+              {productsLoading && <p className="supa__state">{t('supAssignLoading')}</p>}
+              {productsError && (
+                <div className="supa__state supa__state--error">
+                  <p>{productsError}</p>
+                  <button type="button" className="supa__retry" onClick={loadProducts}>
+                    <RefreshIcon size={14} aria-hidden="true" />
+                    {t('supAssignRetry')}
+                  </button>
+                </div>
+              )}
+              {!productsLoading && !productsError && productOptions.length === 0 && (
+                <p className="supa__state">{t('supAssignNoProducts')}</p>
+              )}
               {finishedProducts.map((product, index) => (
                 <div className="supa__card" key={index}>
                   <div className="supa__card-top">
@@ -779,11 +965,23 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
                   <div className="supa__grid">
                     <div className="supa__field supa__field--wide">
                       <label htmlFor={`supa-prod-name-${index}`}>{t('supAssignProductName')}</label>
-                      <input
-                        id={`supa-prod-name-${index}`}
-                        value={product.productName}
-                        onChange={(e) => handleProductChange(index, 'productName', e.target.value)}
-                      />
+                      <div className="supa__select-wrap supa__select-wrap--tight">
+                        <PackageIcon size={16} aria-hidden="true" />
+                        <select
+                          id={`supa-prod-name-${index}`}
+                          className="supa__select"
+                          value={product.productName}
+                          onChange={(e) => handleProductSelect(index, e.target.value)}
+                        >
+                          <option value="">{t('supAssignProductPlaceholder')}</option>
+                          {productOptions.map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDownIcon size={14} aria-hidden="true" />
+                      </div>
                     </div>
                     <div className="supa__field">
                       <label htmlFor={`supa-prod-grade-${index}`}>{t('supAssignGrade')}</label>
@@ -811,7 +1009,7 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
                         value={product.quantityUnit}
                         onChange={(e) => handleProductChange(index, 'quantityUnit', e.target.value)}
                       >
-                        {PRODUCT_UNITS.map((u) => (
+                        {productUnitOptions.map((u) => (
                           <option key={u} value={u}>
                             {u}
                           </option>
@@ -849,7 +1047,7 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
                           value={dim.unit}
                           onChange={(e) => handleDimensionChange(index, dimIndex, 'unit', e.target.value)}
                         >
-                          {DIMENSION_UNITS.map((u) => (
+                          {dimensionUnitOptions.map((u) => (
                             <option key={u} value={u}>
                               {u}
                             </option>
@@ -884,7 +1082,7 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
                 + {t('supAssignAddProduct')}
               </button>
             </section>
-            {/* 7. Priority chips. */}
+            {/* 6. Priority chips. */}
             <section>
               <h2 className="supa__heading">{t('supAssignPriority')}</h2>
               <div className="supa__prio">
@@ -902,7 +1100,7 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
               </div>
             </section>
 
-            {/* 8. Preview opens the summary card below. */}
+            {/* 7. Preview opens the summary card below. */}
             <div className="supa__actions">
               <PrimaryButton onClick={handlePreview} disabled={!selectedEmployeeId}>
                 {t('supAssignPreview')}
@@ -910,17 +1108,17 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
             </div>
           </>
         ) : (
-          /* 9. Preview — the summary card with Confirm / Back. */
+          /* 8. Preview — the summary card with Confirm / Back. */
           <section className="supa__preview">
             <h2 className="supa__heading">{t('supAssignPreview')}</h2>
             <div className="supa__prev-row">
               <span className="supa__prev-label">{t('supAssignJobTitle')}</span>
-              <span className="supa__prev-value">{form.title}</span>
+              <span className="supa__prev-value">{resolvedJob().title}</span>
             </div>
             <div className="supa__prev-row">
               <span className="supa__prev-label">{t('supAssignEmployee')}</span>
               <span className="supa__prev-value">
-                {selectedRow?.name} · {selectedEmployeeId}
+                {selectedRow?.name} · {selectedRow?.code ?? selectedEmployeeId}
               </span>
             </div>
             <div className="supa__prev-row">
@@ -931,21 +1129,15 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
             </div>
             <div className="supa__prev-row">
               <span className="supa__prev-label">{t('supAssignProductType')}</span>
-              <span className="supa__prev-value">{form.productType}</span>
+              <span className="supa__prev-value">{resolvedJob().productType}</span>
             </div>
             <div className="supa__prev-row">
               <span className="supa__prev-label">{t('supAssignQtyTarget')}</span>
-              <span className="supa__prev-value">{form.quantityTarget}</span>
+              <span className="supa__prev-value">{resolvedJob().quantityTarget}</span>
             </div>
-            {String(form.ratePerUnit).trim() !== '' && (
-              <div className="supa__prev-row">
-                <span className="supa__prev-label">{t('supAssignRate')}</span>
-                <span className="supa__prev-value">{form.ratePerUnit}</span>
-              </div>
-            )}
             <div className="supa__prev-row">
               <span className="supa__prev-label">{t('supAssignDueDate')}</span>
-              <span className="supa__prev-value">{form.dueDate}</span>
+              <span className="supa__prev-value">{resolvedJob().dueDate}</span>
             </div>
             <div className="supa__prev-row">
               <span className="supa__prev-label">{t('supAssignMaterials')}</span>
@@ -1006,12 +1198,15 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
           </section>
         )}
 
-        {/* 10. Recent assignments — demo seeds plus everything confirmed
-            on this screen. */}
+            {/* 9. Recent assignments — everything confirmed on this screen
+            (the demo seeds are never shown). */}
         <section>
           <h2 className="supa__heading">{t('supAssignHistory')}</h2>
           <div className="supa__history">
-            {assignments.slice(0, 4).map((item) => (
+            {recentAssignments.length === 0 && (
+              <p className="supa__state">{t('supAssignHistoryEmpty')}</p>
+            )}
+            {recentAssignments.map((item) => (
               <div className="supa__hist-row" key={item.id}>
                 <span className="supa__avatar supa__avatar--sm" aria-hidden="true">
                   {initials(item.employeeName)}
