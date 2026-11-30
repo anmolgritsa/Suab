@@ -1,7 +1,7 @@
 /**
  * supervisorApi.js — the Supervisor edge-function client (Supabase).
  *
- * Two GETs, one shared auth flow:
+ * Two GETs and one POST, one shared auth flow:
  *  - fetchLabourersCheckIn(dateKey)  the attendance sheet — every labourer's
  *                                    record for that day (labour_name,
  *                                    employee_code, phone, check_in,
@@ -15,6 +15,12 @@
  *                                    raw_materials[] it runs on; feeds the
  *                                    Assign Machine screen's product and
  *                                    raw-material dropdowns and auto-fill
+ *  - createSupervisorAssignment(payload)
+ *                                    the "Assign Machine" submit — POSTs
+ *                                    the work assignment (labour_id,
+ *                                    machine, job details, raw materials,
+ *                                    finished products with dimensions)
+ *                                    to /supervisor/assignments
  *
  * All calls read the same Supabase session the login and map gate use — no
  * separate auth flow. An expired token is refreshed once and the call
@@ -29,6 +35,7 @@ import { getSupabaseAuth } from './storage.js'
 const SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL
 const CHECKINS_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/labourers-checkin`
 const FINISHED_PRODUCTS_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/finished-products`
+const ASSIGNMENTS_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/assignments`
 const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.'
 
 /** Error codes the supervisor screens map to friendly, translated messages. */
@@ -48,6 +55,22 @@ async function getFromEndpoint(endpoint, token, query = '') {
     return await fetch(`${endpoint}${query}`, {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
+    })
+  } catch {
+    throw fail(SUPERVISOR_ERROR.API, GENERIC_ERROR_MESSAGE)
+  }
+}
+
+/** One POST to a supervisor edge function with the supervisor's JWT. */
+async function postToEndpoint(endpoint, token, payload) {
+  try {
+    return await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
     })
   } catch {
     throw fail(SUPERVISOR_ERROR.API, GENERIC_ERROR_MESSAGE)
@@ -106,4 +129,29 @@ export async function fetchLabourersCheckIn(dateKey = null) {
         }
       : null
   return { labourers, summary }
+}
+
+/**
+ * Create a work assignment from the supervisor's "Assign Machine" form —
+ * the screen's confirm step. `payload` is the API's assignment body
+ * (labour_id, title, description, machine_number, product_type,
+ * quantity_target, rate_per_unit, due_date, status, supervisor,
+ * raw_materials[], finished_products[] with nested dimensions[]).
+ * Resolves with the API's `data` record (null when the response has none);
+ * throws an Error with a `code` from SUPERVISOR_ERROR so the screen can
+ * show the right message.
+ */
+export async function createSupervisorAssignment(payload) {
+  const auth = getSupabaseAuth()
+  if (!auth?.accessToken) throw fail(SUPERVISOR_ERROR.API, GENERIC_ERROR_MESSAGE)
+
+  let res = await postToEndpoint(ASSIGNMENTS_ENDPOINT, auth.accessToken, payload)
+  if (res.status === 401) {
+    await refreshAuth()
+    res = await postToEndpoint(ASSIGNMENTS_ENDPOINT, getSupabaseAuth()?.accessToken, payload)
+  }
+
+  if (!res.ok) throw fail(SUPERVISOR_ERROR.API, GENERIC_ERROR_MESSAGE)
+  const data = await res.json().catch(() => null)
+  return data?.data ?? null
 }

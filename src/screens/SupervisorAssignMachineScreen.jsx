@@ -46,9 +46,11 @@
  *                   alerts screen
  *
  * Submission: the form is validated first (required fields are marked
- * inline), then POSTed through the assignments API client
- * (utils/assignmentsApi.js createAssignment) with the same Supabase session
- * the login and map gate use. On success the assignment is also written to
+ * inline), then POSTed through the supervisor API client
+ * (utils/supervisorApi.js createSupervisorAssignment → POST
+ * /supervisor/assignments) with the same Supabase session the login and
+ * map gate use; the payload carries the selected labourer's API id as
+ * labour_id. On success the assignment is also written to
  * the local store (data/assignments.js) so the labour home's assigned-job
  * banner and the history section keep working, the machine's status flips
  * to 'assigned' (freeing the worker's previous machine on a reassign), and
@@ -80,8 +82,8 @@ import {
   saveAssignment,
   setMachineStatus,
 } from '../data/assignments.js';
-import { createAssignment } from '../utils/assignmentsApi.js';
 import {
+  createSupervisorAssignment,
   fetchFinishedProducts,
   fetchLabourersCheckIn,
 } from '../utils/supervisorApi.js';
@@ -384,7 +386,7 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
           .map((d) => `${d.dimensionName} ${d.dimensionValue} ${d.unit}`),
       ]
         .filter(Boolean)
-        .join(' · '),
+        .join(' ^ '),
       productType: product.product_name ?? '',
       quantityTarget:
         product.quantity_target == null ? '' : String(product.quantity_target),
@@ -574,12 +576,14 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
   }
 
   /* ### payload */
-  // The assignments API body — exactly the shape the edge function accepts.
-  // Empty dimension rows are dropped; rate_per_unit and supervisor stay
-  // null when left blank.
+  // The supervisor assignments API body — exactly the shape the edge
+  // function accepts. labour_id is the selected labourer's API id; empty
+  // dimension rows are dropped; rate_per_unit and supervisor stay null
+  // when left blank.
   function buildPayload() {
     const job = resolvedJob();
     return {
+      labour_id: selectedEmployeeId,
       title: job.title,
       description: job.description,
       machine_number: machineId,
@@ -628,7 +632,7 @@ export default function SupervisorAssignMachineScreen({ onBack, onOpenReports, o
     }
     setSubmitting(true);
     try {
-      await createAssignment(buildPayload());
+      await createSupervisorAssignment(buildPayload());
     } catch (error) {
       // The API failed (network / auth / server) — surface the message and
       // keep the form intact so the supervisor can retry.
