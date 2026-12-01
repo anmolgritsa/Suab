@@ -1,9 +1,10 @@
 /** probe-back-buttons.mjs — REAL-browser probe of the shared back button.
- *  Mounts the three screens touched by the back-button work (Machine
- *  Allotment, Product Submission, Product Dimensions) in headless Chrome
- *  via Vite's dev module graph, verifies each renders the shared
- *  .back-button chip with the right label, CLICKS it, and proves the
- *  onBack callback fired (exactly once per click). Run with:
+ *  Mounts the six screens touched by the back-button work (Machine
+ *  Allotment, Product Submission, Product Dimensions, and the three
+ *  report screens Input Errors / Machine Defect / Output Errors) in
+ *  headless Chrome via Vite's dev module graph, verifies each renders
+ *  the shared .back-button chip with the right label, CLICKS it, and
+ *  proves the onBack callback fired (exactly once per click). Run with:
  *  node probe-back-buttons.mjs */
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -89,7 +90,10 @@ try {
     const allotUrl = await pick('/src/screens/MachineAllotmentScreen.jsx');
     const submitUrl = await pick('/src/screens/ProductSubmissionScreen.jsx');
     const pdUrl = await pick('/src/screens/ProductDimensionsScreen.jsx');
-    if (!i18nUrl || !mainUrl || !allotUrl || !submitUrl || !pdUrl) {
+    const inputErrUrl = await pick('/src/screens/InputErrorScreen.jsx');
+    const machDefUrl = await pick('/src/screens/MachineDefectScreen.jsx');
+    const outErrUrl = await pick('/src/screens/OutputErrorScreen.jsx');
+    if (!i18nUrl || !mainUrl || !allotUrl || !submitUrl || !pdUrl || !inputErrUrl || !machDefUrl || !outErrUrl) {
       return JSON.stringify({ fatal: 'app module urls not found' });
     }
     const i18nSrc = await (await fetch(i18nUrl)).text();
@@ -106,6 +110,9 @@ try {
     const allotMod = await import(allotUrl);
     const submitMod = await import(submitUrl);
     const pdMod = await import(pdUrl);
+    const inputErrMod = await import(inputErrUrl);
+    const machDefMod = await import(machDefUrl);
+    const outErrMod = await import(outErrUrl);
 
     const host = document.createElement('div');
     host.className = 'app-frame';
@@ -151,6 +158,13 @@ try {
     await probeScreen('ProductSubmission', submitMod.default, {
       onStartNewShift: () => {}, onLogout: () => {},
     }, 'Back to Home', 'home__back');
+
+    // The three report screens get their chip from the shared ReportShell
+    // (same .home shell as the supervisor screens), so the pill shows in
+    // BOTH ReportForm states — the probe mounts the form state.
+    await probeScreen('InputError', inputErrMod.default, {}, 'Back to Home', 'home__back');
+    await probeScreen('MachineDefect', machDefMod.default, {}, 'Back to Home', 'home__back');
+    await probeScreen('OutputError', outErrMod.default, {}, 'Back to Home', 'home__back');
 
     // Product Dimensions — the chip replaced the old bare chevron (.pd-back);
     // it is icon-only, so the label lives in aria-label.

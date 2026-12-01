@@ -4,7 +4,9 @@
  *
  * One component, parameterised by `category`, so all three screens look
  * and behave identically:
- *   1. header        back button + icon badge + title + subtitle
+ *   1. header        icon badge + title + subtitle (the back chip lives
+ *                    in the surrounding ReportShell, so it shows in both
+ *                    this form's states)
  *   2. attachment    MANDATORY photo/video picker — only the file's
  *                    metadata (name, type, size) is kept; nothing is
  *                    uploaded. Submit is blocked until a file is picked.
@@ -33,7 +35,6 @@ import { saveIssueReport } from '../utils/storage.js';
 import { formatVoiceTime, useVoiceNote } from '../utils/voiceNote.js';
 import PrimaryButton from './PrimaryButton.jsx';
 import {
-  ArrowLeftIcon,
   CameraIcon,
   CheckCircleIcon,
   MicIcon,
@@ -132,17 +133,6 @@ export default function ReportForm({ category, icon, title, subtitle, onBack }) 
   if (submitted) {
     return (
       <div className="report">
-        <header className="report__topbar">
-          <button
-            type="button"
-            className="back-button"
-            aria-label={t('backToHome')}
-            onClick={onBack}
-          >
-            <ArrowLeftIcon size={20} />
-          </button>
-        </header>
-
         <span className="icon-badge icon-badge--lg report__sent-icon" aria-hidden="true">
           <CheckCircleIcon size={34} />
         </span>
@@ -161,17 +151,6 @@ export default function ReportForm({ category, icon, title, subtitle, onBack }) 
 
   return (
     <div className="report">
-      <header className="report__topbar">
-        <button
-          type="button"
-          className="back-button"
-          aria-label={t('backToHome')}
-          onClick={onBack}
-        >
-          <ArrowLeftIcon size={20} />
-        </button>
-      </header>
-
       <span className="icon-badge icon-badge--lg" aria-hidden="true">
         {icon}
       </span>

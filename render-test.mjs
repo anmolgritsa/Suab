@@ -187,19 +187,19 @@ renderCase(
 renderCase(
   'InputErrorScreen (report form)',
   createElement(I18nProvider, null, createElement(InputErrorScreen, { onBack: () => {} })),
-  ['Input Errors', 'raw material', 'Add a photo or video', 'Choose photo / video', 'Submit Report', 'Cancel'],
+  ['Input Errors', 'raw material', 'Add a photo or video', 'Choose photo / video', 'Submit Report', 'Cancel', 'back-button home__back', 'Back to Home'],
 )
 
 renderCase(
   'MachineDefectScreen (report form)',
   createElement(I18nProvider, null, createElement(MachineDefectScreen, { onBack: () => {} })),
-  ['Machine Defect', 'fault', 'Add a photo or video', 'Choose photo / video', 'Submit Report', 'Cancel'],
+  ['Machine Defect', 'fault', 'Add a photo or video', 'Choose photo / video', 'Submit Report', 'Cancel', 'back-button home__back', 'Back to Home'],
 )
 
 renderCase(
   'OutputErrorScreen (report form)',
   createElement(I18nProvider, null, createElement(OutputErrorScreen, { onBack: () => {} })),
-  ['Output Errors', 'defective pieces', 'Add a photo or video', 'Choose photo / video', 'Submit Report', 'Cancel'],
+  ['Output Errors', 'defective pieces', 'Add a photo or video', 'Choose photo / video', 'Submit Report', 'Cancel', 'back-button home__back', 'Back to Home'],
 )
 
 renderCase(

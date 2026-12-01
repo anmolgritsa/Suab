@@ -7,7 +7,7 @@ export default function OutputErrorScreen({ onBack }) {
   const { t } = useI18n();
 
   return (
-    <ReportShell theme="green">
+    <ReportShell theme="green" onBack={onBack}>
       <ReportForm
         category="output-errors"
         icon={<AlertTriangleIcon size={34} />}

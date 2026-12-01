@@ -7,7 +7,7 @@ export default function MachineDefectScreen({ onBack }) {
   const { t } = useI18n();
 
   return (
-    <ReportShell theme="blue">
+    <ReportShell theme="blue" onBack={onBack}>
       <ReportForm
         category="machine-defect"
         icon={<WrenchIcon size={34} />}

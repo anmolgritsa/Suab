@@ -7,7 +7,7 @@ export default function InputErrorScreen({ onBack }) {
   const { t } = useI18n();
 
   return (
-    <ReportShell theme="amber">
+    <ReportShell theme="amber" onBack={onBack}>
       <ReportForm
         category="input-errors"
         icon={<PackageIcon size={34} />}

@@ -2699,9 +2699,6 @@ button.allot-card:disabled:active {
   justify-content: center;
 }
 
-/* Header me ab logo + language hai, isliye purana round back button chhupa do */
-.rtheme .report__topbar { display: none; }
-
 /* Kam text: subtitle hata do */
 .rtheme .screen__subtitle { display: none; }
 
@@ -2797,12 +2794,6 @@ button.allot-card:disabled:active {
   justify-content: safe center; /* fall back to top when content overflows */
   padding: 24px 20px calc(24px + env(safe-area-inset-bottom));
   overflow-y: auto;
-}
-
-.report__topbar {
-  position: absolute;
-  top: 18px;
-  left: 20px;
 }
 
 .report .icon-badge {
