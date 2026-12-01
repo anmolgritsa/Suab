@@ -3,52 +3,56 @@
  *
  * Opened from the Supervisor dashboard's blinking SOS overlay (or its SOS
  * banner / App.jsx routes Employee ID 9977 here). Lists the labourers'
- * SOS emergencies as cards, grouped date-wise:
+ * emergency alerts from the supervisor API as cards, grouped date-wise:
  *
  *   1. top bar      SUAB company logo + language dropdown
  *   2. back chip    round back button → the supervisor dashboard
  *   3. title        "SOS Alerts" + one-line hint
  *   4. feed         date-wise groups (newest date first); within a date,
- *                   newest alerts first — one card per SOS with the
- *                   labourer's initials avatar, name, ID and time, the
- *                   machine number, the emergency details (message), a
- *                   status badge and — while unresolved — Acknowledge /
- *                   Resolve buttons
- *   5. actions      Acknowledge/Resolve flip the card's status badge and
- *                   persist in the SHARED sosAlerts collection, so the
- *                   change survives a refresh and syncs to every browser
+ *                   newest alerts first — one card per alert with the
+ *                   labourer's initials avatar, name, employee code and
+ *                   time, an emergency-type badge (accident / medical /
+ *                   fire / other), the assigned machine chip, the assigned
+ *                   job title, a map link when the alert carries
+ *                   coordinates, a status badge and — while unresolved —
+ *                   Acknowledge / Resolve buttons
+ *   5. actions      Acknowledge/Resolve flip the card's status badge in
+ *                   this session (the supervisor API exposes only the read
+ *                   endpoint so far, so the change is not yet persisted
+ *                   server-side); the toast confirms the action
  *   6. bottom nav   the shared SupervisorBottomNav — Home returns to the
  *                   dashboard, Reports/Alerts open their screens
  *
- * The feed is the SHARED sosAlerts collection (data/db.js — written by the
- * labour SosButton on confirm). It is LIVE via the sync bridge
- * (useStorageSync): an SOS raised in the labour's browser appears here
- * without a refresh. NO demo/static rows are shown — only real alerts,
- * with an empty state when none exist.
+ * The data comes from GET /supervisor/emergency-alerts
+ * (utils/supervisorApi.js) — the same alerts the labour SosButton raises
+ * via POST /emergency. Fetched automatically when the screen opens and on
+ * retry; NO demo or static rows. Loading / empty / error states reuse the
+ * Reports screen's pattern (spinner + message + retry). Alerts group by
+ * the local day of `created_at`, newest first; one malformed record is
+ * skipped, never fatal.
  *
  * Props:
  *  - onBack()         return to the Supervisor dashboard
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import BrandLogo from '../components/BrandLogo.jsx';
 import LanguageDropdown from '../components/LanguageDropdown.jsx';
+import PrimaryButton from '../components/PrimaryButton.jsx';
 import SupervisorBottomNav from '../components/SupervisorBottomNav.jsx';
 import Toast from '../components/Toast.jsx';
 import { useI18n } from '../i18n.jsx';
 import {
-  DB_KEY,
-  getSosAlerts,
-  groupSosAlertsByDate,
-  setSosAlertStatus,
-} from '../data/db.js';
-import { useStorageSync } from '../hooks/useStorageSync.js';
+  fetchEmergencyAlerts,
+  SUPERVISOR_ERROR,
+} from '../utils/supervisorApi.js';
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
   CheckCircleIcon,
   ClockIcon,
   FactoryIcon,
+  MapPinIcon,
 } from '../components/icons.jsx';
 
 // Avatar accent colors, cycled across the cards (coral first — SOS is the
@@ -56,6 +60,14 @@ import {
 const AVATAR_COLORS = ['coral', 'amber', 'purple', 'blue', 'green'];
 
 /* ### helpers */
+// emergency_type → its i18n label key (unknown types fall back to 'other').
+const TYPE_KEYS = {
+  accident: 'sosTypeAccident',
+  medical: 'sosTypeMedical',
+  fire: 'sosTypeFire',
+  other: 'sosTypeOther',
+};
+
 // '2026-11-09' → 'Mon, Nov 9' — a date group's heading (the same helper the
 // Labour Updates feed uses for its date headings).
 function formatDateHeading(dateKey) {
@@ -79,33 +91,65 @@ function initials(name) {
     .toUpperCase();
 }
 
+// An ISO timestamp → its LOCAL day as 'YYYY-MM-DD' (null when unparseable).
+function dayKeyOf(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+// An ISO timestamp → a short local time like '2:45 PM' (null when unparseable).
+function timeOf(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' });
+}
+
+// The alert's coordinates → a Google Maps link the supervisor can open to
+// locate the labourer (null when the alert was raised without GPS).
+function mapsUrl(row) {
+  if (row?.latitude == null || row?.longitude == null) return null;
+  return `https://www.google.com/maps?q=${row.latitude},${row.longitude}`;
+}
+
 /**
- * The SHARED sosAlerts collection (data/db.js) grouped date-wise, newest
- * date first; within a date, newest alerts first (getSosAlerts() is
- * already newest-first). Every real alert is shown — labourers who are
- * not on any roster get their own card. Returns date groups:
- *   [{ dateKey, rows: [{ id, name, labourId, machineNumber, message, at,
- *                       status, color, alert }] }]
- * Defensive like the other feeds' buildRows(): one malformed record is
- * skipped, never fatal (a throw here happens during render).
+ * One API emergency alert → a card row. Defensive: a record missing its
+ * labour/assignment details still renders with '—' placeholders; a
+ * non-object record is skipped (returns null). Only the REQUIRED fields
+ * are kept — company/labour profile ids, acknowledged/resolved-by ids and
+ * timestamps are not displayed.
  */
-function buildRows() {
-  const alerts = getSosAlerts();
-  const list = Array.isArray(alerts) ? alerts : [];
-  return groupSosAlertsByDate(list).map((group) => ({
-    dateKey: group.dateKey,
-    rows: group.rows.map((alert, index) => ({
-      id: String(alert.id ?? `sos-${index}`),
-      labourId: alert.labourId ?? '',
-      name: alert.labourName || alert.labourId || '',
-      machineNumber: alert.machineNumber ?? null,
-      message: alert.message ?? null,
-      at: alert.time ?? '',
-      status: alert.status ?? 'active',
-      color: AVATAR_COLORS[index % AVATAR_COLORS.length],
-      alert,
-    })),
-  }));
+function toRow(record, index) {
+  if (!record || typeof record !== 'object') return null;
+  return {
+    id: String(record.id ?? `sos-${index}`),
+    name: record.labour_name || '—',
+    code: record.employee_code || '',
+    emergencyType: record.emergency_type || 'other',
+    machineNumber: record.current_assignment?.machine_number || null,
+    jobTitle: record.current_assignment?.title || null,
+    latitude: record.latitude ?? null,
+    longitude: record.longitude ?? null,
+    at: timeOf(record.created_at) ?? '',
+    dateKey: dayKeyOf(record.created_at),
+    status: record.status ?? 'active',
+    color: AVATAR_COLORS[index % AVATAR_COLORS.length],
+  };
+}
+
+// The rows grouped date-wise, newest date first; within a date, newest
+// alert first (the API sends newest first — the sort keeps that guarantee).
+function groupRows(rows) {
+  const groups = new Map();
+  rows.forEach((row) => {
+    const key = row.dateKey ?? 'unknown';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  });
+  return Array.from(groups.entries())
+    .sort((a, b) => String(b[0]).localeCompare(String(a[0])))
+    .map(([dateKey, list]) => ({ dateKey, rows: list }));
 }
 
 /* ### screen */

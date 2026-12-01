@@ -1,7 +1,7 @@
 /**
  * supervisorApi.js — the Supervisor edge-function client (Supabase).
  *
- * Three GETs and one POST, one shared auth flow:
+ * Four GETs and one POST, one shared auth flow:
  *  - fetchLabourersCheckIn(dateKey)  the attendance sheet — every labourer's
  *                                    record for that day (labour_name,
  *                                    employee_code, phone, check_in,
@@ -26,6 +26,10 @@
  *                                    rejected/reusable counts, notes,
  *                                    attachment, submitted_at); feeds the
  *                                    supervisor Reports screen
+ *  - fetchEmergencyAlerts()          every labourer's emergency (SOS) alert
+ *                                    (emergency_type, status, coordinates,
+ *                                    labour identity, current assignment);
+ *                                    feeds the supervisor SOS screen
  *
  * All calls read the same Supabase session the login and map gate use — no
  * separate auth flow and no hardcoded token: the Bearer JWT is read from
@@ -46,6 +50,7 @@ const CHECKINS_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/labourers-che
 const FINISHED_PRODUCTS_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/finished-products`
 const ASSIGNMENTS_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/assignments`
 const WORK_HISTORY_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/work-history`
+const EMERGENCY_ALERTS_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/emergency-alerts`
 const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.'
 
 /** Error codes the supervisor screens map to friendly, translated messages. */
@@ -181,6 +186,22 @@ export async function fetchLabourersCheckIn(dateKey = null) {
  */
 export async function fetchWorkHistory() {
   const data = await fetchSupervisorData(WORK_HISTORY_ENDPOINT)
+  return Array.isArray(data?.data) ? data.data : []
+}
+
+/**
+ * Every labourer's emergency (SOS) alert — the supervisor SOS screen.
+ * Resolves with the API's `data` array — each record:
+ *   { id, emergency_type ('accident'|'medical'|'fire'|'other'), latitude,
+ *     longitude, status ('active'|'acknowledged'|'resolved'),
+ *     acknowledged_at, resolved_at, created_at,
+ *     labour_name, employee_code, phone,
+ *     current_assignment: { title, machine_number, … } | null }
+ * Throws an Error with a `code` from SUPERVISOR_ERROR so the screen can
+ * show the right message.
+ */
+export async function fetchEmergencyAlerts() {
+  const data = await fetchSupervisorData(EMERGENCY_ALERTS_ENDPOINT)
   return Array.isArray(data?.data) ? data.data : []
 }
 
