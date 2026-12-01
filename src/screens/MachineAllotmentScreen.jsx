@@ -24,6 +24,10 @@
  *                    failure an error note appears and Next doubles as
  *                    the retry.
  *
+ * A back chip under the header returns to the attendance screen (the
+ * onBack prop App passes; same shared .back-button pill as the other
+ * screens).
+ *
  * All labels come from t() (see i18n.jsx).
  */
 
@@ -32,6 +36,7 @@ import BrandLogo from '../components/BrandLogo.jsx'
 import LanguageDropdown from '../components/LanguageDropdown.jsx'
 import PrimaryButton from '../components/PrimaryButton.jsx'
 import {
+  ArrowLeftIcon,
   ChevronRightIcon,
   CogIcon,
   WrenchIcon,
@@ -43,6 +48,7 @@ import { saveAllotment, saveAssignedQuantity } from '../utils/storage.js'
 export default function MachineAllotmentScreen({
   assignment,
   onRetryAssignment,
+  onBack,
   onConfirm,
   onOpenScreen,
 }) {
@@ -113,6 +119,18 @@ export default function MachineAllotmentScreen({
         <BrandLogo />
         <LanguageDropdown />
       </header>
+
+      {/* Back to the attendance screen — the shared round chip every
+          sub-screen uses (see .back-button / .home__back in screens.css). */}
+      <button
+        type="button"
+        className="back-button home__back"
+        aria-label={t('backToCheckIn')}
+        onClick={onBack}
+      >
+        <ArrowLeftIcon size={18} aria-hidden="true" />
+        <span>{t('backToCheckIn')}</span>
+      </button>
 
       <div className="allot__main">
         <h1 className="screen__title">{t('allotTitle')}</h1>

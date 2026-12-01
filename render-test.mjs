@@ -40,6 +40,7 @@ const { default: OutputErrorScreen } = await vite.ssrLoadModule('/src/screens/Ou
 const { default: ProductSubmissionScreen } = await vite.ssrLoadModule('/src/screens/ProductSubmissionScreen.jsx')
 const { default: SupervisorSosScreen } = await vite.ssrLoadModule('/src/screens/SupervisorSosScreen.jsx')
 const { default: ProductDimensionsScreen } = await vite.ssrLoadModule('/src/screens/ProductDimensionsScreen.jsx')
+const { default: MachineAllotmentScreen } = await vite.ssrLoadModule('/src/screens/MachineAllotmentScreen.jsx')
 const { saveRegisteredUser } = await vite.ssrLoadModule('/src/utils/storage.js')
 
 let failures = 0
@@ -134,6 +135,34 @@ renderCase(
   ['Attendance Marked', 'checked in at', 'Continue'],
 )
 
+// Machine Allotment — the screen after check-in. It must render the shared
+// back chip (App passes onBack → attendance) next to the assignment cards.
+renderCase(
+  'MachineAllotmentScreen (assignment ready)',
+  createElement(I18nProvider, null, createElement(MachineAllotmentScreen, {
+    assignment: {
+      status: 'ready',
+      data: {
+        work_assignment_id: 'demo-assignment-id',
+        machine_number: 'MC-07',
+        product_type: 'Stainless Steel Coils',
+        quantity_target: 500,
+      },
+    },
+    onRetryAssignment: () => {},
+    onBack: () => {},
+    onConfirm: () => {},
+    onOpenScreen: () => {},
+  })),
+  [
+    'Machine No.', 'MC-07', // the machine card
+    'Job', 'Stainless Steel Coils', // the job card
+    'Next', // the accept action
+    'back-button home__back', // the shared back chip …
+    'Back to Check-in', // … with its label
+  ],
+)
+
 // Part 3 screens: the labour homepage and its report / product screens.
 // The homepage (and every screen using translations) needs the I18nProvider.
 renderCase(
@@ -178,8 +207,9 @@ renderCase(
   createElement(I18nProvider, null, createElement(ProductSubmissionScreen, {
     onStartNewShift: () => {},
     onLogout: () => {},
+    onBack: () => {},
   })),
-  ['Product Submission', 'Assigned quantity', '>500<', 'Confirm', 'End Shift & Submit'],
+  ['Product Submission', 'Assigned quantity', '>500<', 'Confirm', 'End Shift & Submit', 'back-button home__back', 'Back to Home'],
 )
 
 // Supervisor SOS screen — the "get emergency alerts" screen. SSR renders

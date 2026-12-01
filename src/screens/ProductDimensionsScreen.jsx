@@ -33,7 +33,7 @@
 import BrandLogo from '../components/BrandLogo.jsx'
 import LanguageDropdown from '../components/LanguageDropdown.jsx'
 import {
-  ChevronLeftIcon,
+  ArrowLeftIcon,
   DiameterIcon,
   LengthIcon,
   ThicknessIcon,
@@ -138,11 +138,11 @@ export default function ProductDimensionsScreen({ assignment, onBack }) {
       <div className="detail__main">
         <button
           type="button"
-          className="pd-back"
+          className="back-button detail__back"
           aria-label={t('backToAllotment')}
           onClick={onBack}
         >
-          <ChevronLeftIcon size={22} />
+          <ArrowLeftIcon size={20} />
         </button>
 
         {/* Centred content block */}

@@ -41,6 +41,11 @@
  *  - onStartNewShift()  clear the shift data and lock the app (unlocking
  *                       continues at the attendance screen)
  *  - onLogout()         end the session → login screen
+ *  - onBack()           return to the homepage while the shift is still
+ *                       running — the escape hatch before submitting (the
+ *                       shift-completed summary keeps its own explicit
+ *                       "Return to Home Page" action, which resets the
+ *                       shift, so it gets no back chip)
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -48,6 +53,7 @@ import BrandLogo from '../components/BrandLogo.jsx';
 import LanguageDropdown from '../components/LanguageDropdown.jsx';
 import QuantityField from '../components/QuantityField.jsx';
 import {
+  ArrowLeftIcon,
   CalendarIcon,
   CheckCircleIcon,
   ClockIcon,
@@ -81,7 +87,7 @@ function nativeLabel(locale) {
   return match ? match.native : locale;
 }
 
-export default function ProductSubmissionScreen({ onStartNewShift }) {
+export default function ProductSubmissionScreen({ onStartNewShift, onBack }) {
   const { t, lang } = useI18n();
 
   // The machine's shift quota (saved when the allotment was accepted) caps
@@ -403,6 +409,19 @@ export default function ProductSubmissionScreen({ onStartNewShift }) {
         <BrandLogo />
         <LanguageDropdown />
       </header>
+
+      {/* Back to the homepage — the shift is still running until the counts
+          are submitted, so the worker can back out. Same shared pill as the
+          other screens (.back-button.home__back in screens.css). */}
+      <button
+        type="button"
+        className="back-button home__back"
+        aria-label={t('backToHome')}
+        onClick={onBack}
+      >
+        <ArrowLeftIcon size={18} aria-hidden="true" />
+        <span>{t('backToHome')}</span>
+      </button>
 
       <div className="product-submit__main">
         <h1 className="screen__title">{t('productSubmission')}</h1>

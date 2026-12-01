@@ -237,6 +237,7 @@ const en = {
     allotFinishedProduct: "Finished Product",
     allotFinishedProductValue: "Stainless Steel Coils",
     backToAllotment: "Back to Machine Allotment",
+    backToCheckIn: "Back to Check-in",
     machineInputsTitle: "Machine Inputs",
     machineInputsSub: "Raw material loaded into this machine",
     gradeLabel: "Grade",

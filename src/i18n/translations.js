@@ -52,6 +52,7 @@ loginButton: 'लॉग इन',
   allotFinishedProduct: 'तैयार उत्पाद',
   allotFinishedProductValue: 'स्टेनलेस स्टील कॉइल',
   backToAllotment: 'मशीन अलॉटमेंट पर लौटें',
+  backToCheckIn: 'चेक-इन पर लौटें',
 
   // ---- supervisor dashboard ----
   supTitle: 'सुपरवाइज़र डैशबोर्ड',
@@ -548,6 +549,7 @@ loginButton: 'লগ ইন',
   allotFinishedProduct: 'সমাপ্ত পণ্য',
   allotFinishedProductValue: 'স্টেইনলেস স্টিল কয়েল',
   backToAllotment: 'মেশিন অ্যালটমেন্টে ফিরে যান',
+  backToCheckIn: 'চেক-ইনে ফিরে যান',
 
   // ---- supervisor dashboard ----
   supTitle: 'সুপারভাইজার ড্যাশবোর্ড',
@@ -1044,6 +1046,7 @@ loginButton: 'ਲੌਗ ਇਨ',
   allotFinishedProduct: 'ਤਿਆਰ ਉਤਪਾਦ',
   allotFinishedProductValue: 'ਸਟੇਨਲੈੱਸ ਸਟੀਲ ਕੋਇਲ',
   backToAllotment: 'ਮਸ਼ੀਨ ਅਲੌਟਮੈਂਟ ਤੇ ਵਾਪਸ ਜਾਓ',
+  backToCheckIn: 'ਚੈਕ-ਇਨ ਤੇ ਵਾਪਸ ਜਾਓ',
 
   // ---- supervisor dashboard ----
   supTitle: 'ਸੁਪਰਵਾਈਜ਼ਰ ਡੈਸ਼ਬੋਰਡ',
@@ -1539,6 +1542,7 @@ loginButton: 'లాగిన్',
   allotFinishedProduct: 'పూర్తయిన ఉత్పత్తి',
   allotFinishedProductValue: 'స్టెయిన్‌లెస్ స్టీల్ కాయిల్స్',
   backToAllotment: 'యంత్ర కేటాయింపుకి తిరిగి వెళ్ళండి',
+  backToCheckIn: 'చెక్-ఇన్‌కి తిరిగి వెళ్ళండి',
 
   // ---- supervisor dashboard ----
   supTitle: 'సూపర్‌వైజర్ డాష్‌బోర్డ్',

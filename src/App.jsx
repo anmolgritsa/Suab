@@ -465,6 +465,7 @@ export default function App() {
           <ProductSubmissionScreen
             onStartNewShift={handleStartNewShift}
             onLogout={handleLogout}
+            onBack={() => setScreen('home')}
           />
         )
 
