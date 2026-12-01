@@ -39,6 +39,7 @@ const { default: MachineDefectScreen } = await vite.ssrLoadModule('/src/screens/
 const { default: OutputErrorScreen } = await vite.ssrLoadModule('/src/screens/OutputErrorScreen.jsx')
 const { default: ProductSubmissionScreen } = await vite.ssrLoadModule('/src/screens/ProductSubmissionScreen.jsx')
 const { default: SupervisorSosScreen } = await vite.ssrLoadModule('/src/screens/SupervisorSosScreen.jsx')
+const { default: ProductDimensionsScreen } = await vite.ssrLoadModule('/src/screens/ProductDimensionsScreen.jsx')
 const { saveRegisteredUser } = await vite.ssrLoadModule('/src/utils/storage.js')
 
 let failures = 0
@@ -191,6 +192,52 @@ renderCase(
     onBack: () => {},
   })),
   ['SOS Alerts', 'Emergency alerts raised by your labourers', 'Back', 'Loading SOS alerts'],
+)
+
+// Product Dimensions screen — redesigned around the dimension-diagram
+// graphic: the API-fetched product text must render into the diagram's
+// overlay slots (legend + the three empty label boxes), and with no
+// assignment at all it must still render the diagram with em-dash
+// placeholders (never a blank panel).
+const DEMO_ASSIGNMENT = {
+  finished_products: [
+    {
+      product_name: 'Stainless Steel Coils',
+      grade: '304',
+      dimensions: [
+        { dimension_name: 'width', dimension_value: 1250, unit: 'mm' },
+        { dimension_name: 'thickness', dimension_value: 1.5, unit: 'mm' },
+        { dimension_name: 'coil_weight', dimension_value: 2500, unit: 'kg' },
+      ],
+    },
+  ],
+}
+renderCase(
+  'ProductDimensionsScreen (assignment from the API)',
+  createElement(I18nProvider, null, createElement(ProductDimensionsScreen, {
+    assignment: DEMO_ASSIGNMENT,
+    onBack: () => {},
+  })),
+  [
+    'Product Dimensions',
+    'Finished output of this machine',
+    'pd-diagram', // the diagram card with the graphic as its background
+    'Finished Product', // legend eyebrow in the graphic's empty top-right
+    'Stainless Steel Coils', // product_name from the API
+    'Grade', '304', // grade from the API
+    'Width', '1250 mm', // dimension callout in the left box
+    'Thickness', '1.5 mm', // dimension callout in the right box
+    'Coil Weight', '2500 kg', // dimension callout in the bottom box
+  ],
+)
+
+renderCase(
+  'ProductDimensionsScreen (no assignment — em-dash fallback)',
+  createElement(I18nProvider, null, createElement(ProductDimensionsScreen, {
+    assignment: null,
+    onBack: () => {},
+  })),
+  ['Product Dimensions', 'pd-diagram', 'Width', 'Thickness', 'Coil Weight'],
 )
 
 // 3. Full app with a registered user in localStorage → starts on login.

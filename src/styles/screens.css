@@ -686,8 +686,10 @@ button.allot-card:active {
 
    /* ProductDimensionsScreen.css
    Everything is prefixed with .pd so it won't clash with existing styles.
-   Rebuilt 2026-11-23 to match the new UI mockup: lavender product card
-   with a purple coil illustration, then white dimension tiles. */
+   Redesigned 2026-12-01: the product-dimension diagram graphic is the
+   centred background of the card and the API-fetched values are overlaid
+   in the graphic's empty label boxes (was: lavender product card with a
+   coil illustration, then white dimension tiles). */
 
 /* Make the main area a column so the content block can sit in the
    vertical centre of the screen (below the header). */
@@ -745,109 +747,128 @@ button.allot-card:active {
   color: var(--pd-muted);
 }
 
-/* ---------- Product card (lavender panel) ---------- */
-.pd-card {
+/* ---------- Dimension diagram (redesigned 2026-12-01) ----------
+   The product-dimension graphic is this card's centred background at
+   its natural 923×478 aspect ratio. The API-fetched values are overlaid
+   on the graphic's empty label boxes with percentage geometry measured
+   off the asset, so they stay glued to the boxes at any card width.
+   Text sizes use container-query units (px fallback declared first) so
+   they scale with the card exactly like the artwork does. */
+.pd-diagram {
+  container-type: inline-size;
+  position: relative;
   width: 100%;
-  padding: 18px 16px 20px;
-  border-radius: 24px;
-  background: var(--pd-tint);
+  aspect-ratio: 923 / 478;
+  border-radius: 20px;
+  background-color: #fefefe; /* matches the artwork's paper white */
+  background-position: center; /* centred, per the design */
+  background-repeat: no-repeat;
+  background-size: contain;
+  box-shadow: 0 10px 26px rgba(20, 26, 58, 0.08);
+  overflow: hidden;
+}
+
+/* Legend — product name + grade, in the artwork's empty top-right
+   white space (measured empty: x 630-900, y 10-160 of 923×478). Kept
+   compact so it clears the wave tips and the right box below it. */
+.pd-diagram__legend {
+  position: absolute;
+  left: 67.5%;
+  top: 3.5%;
+  width: 29%;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
+  gap: 2px;
+  gap: 0.6cqw;
+  text-align: left;
 }
-.pd-card__label {
-  font-size: 15px;
-  font-weight: 600;
+.pd-diagram__legend-label {
+  font-size: 8px;
+  font-size: 2.1cqw;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--pd-muted);
 }
-.pd-card__name {
-  margin-top: 2px;
-  font-size: 19px;
+.pd-diagram__legend-name {
+  font-size: 12px;
+  font-size: 3.2cqw;
+  line-height: 1.15;
   font-weight: 800;
   color: var(--pd-ink);
 }
-/* Big coil illustration */
-.pd-card__art {
-  width: 128px;
-  height: 128px;
-  margin: 14px 0 6px;
-  display: block;
+.pd-diagram__legend-grade {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  gap: 0.9cqw;
 }
-
-/* ---------- Grade row (white disc + side-view coil pill) ---------- */
-.pd-grade {
-  margin-top: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-/* White disc carrying the "Grade" label */
-.pd-grade__disc {
-  width: 96px;
-  height: 96px;
-  border-radius: 50%;
-  background: var(--pd-card);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.pd-grade__disc-label {
-  font-size: 15px;
+.pd-diagram__legend-grade-label {
+  font-size: 8px;
+  font-size: 2.1cqw;
   font-weight: 600;
   color: var(--pd-muted);
 }
-/* Side-view coil carrying the grade value */
-.pd-grade__pill {
-  width: 118px;
-  height: 52px;
-  margin-left: -14px; /* tucks the coil into the disc, as in the mockup */
-  display: block;
+.pd-diagram__legend-grade-value {
+  font-size: 11px;
+  font-size: 3cqw;
+  font-weight: 800;
+  color: var(--pd-purple-deep);
 }
 
-/* ---------- Dimension tiles ---------- */
-.pd-grid {
-  width: 100%;
-  margin: 16px 0 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  grid-template-columns: repeat(2, 1fr); /* two half-width tiles */
-  gap: 12px;
-}
-/* The full-width tile row (Coil Weight) */
-.pd-grid--full {
-  grid-template-columns: 1fr;
-  margin-top: 12px;
-}
-.pd-tile {
-  padding: 16px 12px;
-  border-radius: 18px;
-  background: var(--pd-card);
-  box-shadow: 0 8px 22px rgba(20, 26, 58, 0.08);
+/* Dimension callouts — the text sits directly on the artwork's lavender
+   boxes (no fill of its own), centred inside each box's fill area. */
+.pd-diagram__callout {
+  position: absolute;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: 1px;
+  text-align: center;
 }
-.pd-tile__label {
-  font-size: 15px;
+.pd-diagram__callout-label {
+  font-size: 8px;
+  font-size: 2cqw;
+  line-height: 1.05;
   font-weight: 600;
   color: var(--pd-muted);
+  white-space: nowrap;
 }
-.pd-tile__value {
-  font-size: 26px;
-  line-height: 1.1;
+.pd-diagram__callout-value {
+  font-size: 11px;
+  font-size: 2.9cqw;
+  line-height: 1.05;
   font-weight: 800;
   color: var(--pd-ink);
+  white-space: nowrap;
+}
+/* Box geometry — measured fill bounds of each empty box in the artwork
+   (percent of the 923×478 canvas). */
+.pd-diagram__callout--width {
+  left: 11.6%;
+  top: 59.2%;
+  width: 21.3%;
+  height: 11.9%;
+}
+.pd-diagram__callout--thickness {
+  left: 82.2%;
+  top: 36.8%;
+  width: 15.6%;
+  height: 20.3%;
+}
+.pd-diagram__callout--weight {
+  left: 69.6%;
+  top: 84.9%;
+  width: 23.3%;
+  height: 11.9%;
 }
 
-/* Small phones */
+/* Small phones — the diagram text scales with the card via cqw, so only
+   the title needs a size step down. */
 @media (max-width: 360px) {
   .pd__title { font-size: 24px; }
-  .pd-card__art { width: 108px; height: 108px; }
-  .pd-grade__disc { width: 84px; height: 84px; }
-  .pd-grade__pill { width: 104px; height: 46px; }
-  .pd-tile__value { font-size: 22px; }
 }
 
 .detail__main {

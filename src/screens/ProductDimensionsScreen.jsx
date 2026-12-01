@@ -1,32 +1,28 @@
 /**
  * ProductDimensionsScreen.jsx — "Product Dimensions".
  *
- * Updated: 2026-11-25 — the product, grade and dimensions now come from
- * the live Assignments API record shared by App state (was static demo
- * data). Missing values fall back to an em dash.
+ * Redesigned 2026-12-01 — the screen is now built around the product
+ * dimension diagram graphic (src/assets/product-dimensions-diagram.png).
+ * The graphic is the centred background of a fixed-aspect card and the
+ * values fetched from the Assignments API (shared App state, fetched
+ * after check-in) are overlaid in the graphic's empty spaces:
+ *   - top-right white space  → legend: finished product name + grade
+ *   - left-middle lavender box  → Width
+ *   - right-middle lavender box → Thickness
+ *   - bottom-right lavender box → Coil weight
+ * The overlay geometry is percentages of the 923×478 artwork (the boxes
+ * were measured off the asset), so the text stays glued to the empty
+ * boxes at any card width. Missing API values fall back to an em dash —
+ * the screen always shows the diagram, never a blank panel.
  *
- * Opens when the worker taps the Job (output) card on the Machine
- * Allotment screen. Shows the finished product the machine turns out —
- * with its dimension tiles and grade.
- *
- * Layout (top to bottom, matching the mockup):
- *   1. Top bar: brand logo (left) + language dropdown (right)
- *   2. Back chevron (no chip) + centred title + subtitle
- *   3. Lavender product card: "Finished Product" label, product name,
- *      a big purple coil illustration, and a Grade row
- *      (white disc + side-view coil carrying the grade value)
- *   4. Two half-width tiles (Width, Thickness) + one full-width tile
- *      (Coil Weight)
- *
- * Styles live in the .pd block of src/styles/screens.css; the coil
- * illustrations are drawn by src/components/CoilArt.jsx.
+ * Styles live in the .pd block of src/styles/screens.css.
  */
 
 import BrandLogo from '../components/BrandLogo.jsx'
 import LanguageDropdown from '../components/LanguageDropdown.jsx'
-import CoilArt from '../components/CoilArt.jsx'
 import { ChevronLeftIcon } from '../components/icons.jsx'
 import { useI18n } from '../i18n.jsx'
+import diagramUrl from '../assets/product-dimensions-diagram.png'
 
 /** "1250 mm" from { dimension_value: 1250, unit: 'mm' }; '—' when missing. */
 function formatDimension(dimension) {
@@ -43,10 +39,28 @@ export default function ProductDimensionsScreen({ assignment, onBack }) {
   const findDimension = (name) =>
     dimensions.find((dimension) => dimension.dimension_name === name)
 
-  // The two half-width tiles under the product card.
-  const tiles = [
-    { key: 'width', label: t('widthLabel'), value: formatDimension(findDimension('width')) },
-    { key: 'thickness', label: t('thicknessLabel'), value: formatDimension(findDimension('thickness')) },
+  // The three empty label boxes baked into the diagram artwork, as
+  // percentages of its 923×478 canvas (measured pixel bounds of each
+  // box's fill): left-middle, right-middle, bottom-right.
+  const callouts = [
+    {
+      key: 'width',
+      modifier: 'width',
+      label: t('widthLabel'),
+      value: formatDimension(findDimension('width')),
+    },
+    {
+      key: 'thickness',
+      modifier: 'thickness',
+      label: t('thicknessLabel'),
+      value: formatDimension(findDimension('thickness')),
+    },
+    {
+      key: 'weight',
+      modifier: 'weight',
+      label: t('coilWeightLabel'),
+      value: formatDimension(findDimension('coil_weight')),
+    },
   ]
 
   return (
@@ -71,43 +85,42 @@ export default function ProductDimensionsScreen({ assignment, onBack }) {
           <h1 className="pd__title">{t('productDimensionsTitle')}</h1>
           <p className="pd__subtitle">{t('productDimensionsSub')}</p>
 
-          {/* Product card — lavender panel with the coil figure */}
-          <section className="pd-card" aria-label={t('allotFinishedProduct')}>
-            <span className="pd-card__label">{t('allotFinishedProduct')}</span>
-            <span className="pd-card__name">{product?.product_name ?? '—'}</span>
-
-            {/* Big coil illustration */}
-            <span className="pd-card__art">
-              <CoilArt variant="disc" />
-            </span>
-
-            {/* Grade row — white "Grade" disc + side-view coil with the value */}
-            <span className="pd-grade">
-              <span className="pd-grade__disc">
-                <span className="pd-grade__disc-label">{t('gradeLabel')}</span>
+          {/* Dimension diagram — the graphic is this card's centred
+              background; the API-fetched text sits in its empty spaces. */}
+          <section
+            className="pd-diagram"
+            style={{ backgroundImage: `url(${diagramUrl})` }}
+            aria-label={t('allotFinishedProduct')}
+          >
+            {/* Legend in the graphic's empty top-right white space */}
+            <div className="pd-diagram__legend">
+              <span className="pd-diagram__legend-label">
+                {t('allotFinishedProduct')}
               </span>
-              <span className="pd-grade__pill">
-                <CoilArt variant="side" value={product?.grade ?? '—'} />
+              <span className="pd-diagram__legend-name">
+                {product?.product_name ?? '—'}
               </span>
-            </span>
-          </section>
+              <span className="pd-diagram__legend-grade">
+                <span className="pd-diagram__legend-grade-label">
+                  {t('gradeLabel')}
+                </span>
+                <span className="pd-diagram__legend-grade-value">
+                  {product?.grade ?? '—'}
+                </span>
+              </span>
+            </div>
 
-          {/* Dimension tiles: two half-width, then one full-width */}
-          <ul className="pd-grid">
-            {tiles.map(({ key, label, value }) => (
-              <li key={key} className={`pd-tile pd-tile--${key}`}>
-                <span className="pd-tile__label">{label}</span>
-                <span className="pd-tile__value">{value}</span>
-              </li>
+            {/* Dimension callouts in the graphic's empty lavender boxes */}
+            {callouts.map(({ key, modifier, label, value }) => (
+              <div
+                key={key}
+                className={`pd-diagram__callout pd-diagram__callout--${modifier}`}
+              >
+                <span className="pd-diagram__callout-label">{label}</span>
+                <span className="pd-diagram__callout-value">{value}</span>
+              </div>
             ))}
-          </ul>
-
-          <ul className="pd-grid pd-grid--full">
-            <li className="pd-tile pd-tile--weight">
-              <span className="pd-tile__label">{t('coilWeightLabel')}</span>
-              <span className="pd-tile__value">{formatDimension(findDimension('coil_weight'))}</span>
-            </li>
-          </ul>
+          </section>
         </div>
       </div>
     </div>
