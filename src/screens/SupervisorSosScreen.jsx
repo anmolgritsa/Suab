@@ -46,18 +46,10 @@ import { fetchEmergencyAlerts } from '../utils/supervisorApi.js';
 import {
   formatDateHeading,
   groupRows,
-  initials,
   toRow,
-  TYPE_KEYS,
 } from '../utils/sosAlertRows.js';
-import {
-  AlertTriangleIcon,
-  ArrowLeftIcon,
-  CheckCircleIcon,
-  ClockIcon,
-  FactoryIcon,
-  MapPinIcon,
-} from '../components/icons.jsx';
+import SosAlertCard from '../components/SosAlertCard.jsx';
+import { ArrowLeftIcon } from '../components/icons.jsx';
 
 /* ### screen */
 export default function SupervisorSosScreen({ onBack }) {
@@ -136,22 +128,6 @@ export default function SupervisorSosScreen({ onBack }) {
   // Resolve tapped this session) over the status the API sent.
   const effectiveStatus = (row) => statusOverrides[row.id] ?? row.status;
 
-  const statusLabel = (status) =>
-    status === 'resolved'
-      ? t('sosScreenResolved')
-      : status === 'acknowledged'
-        ? t('sosScreenAcknowledged')
-        : t('sosScreenActive');
-
-  const statusIcon = (status) =>
-    status === 'resolved' ? (
-      <CheckCircleIcon size={12} aria-hidden="true" />
-    ) : status === 'acknowledged' ? (
-      <ClockIcon size={12} aria-hidden="true" />
-    ) : (
-      <AlertTriangleIcon size={12} aria-hidden="true" />
-    );
-
   /* ### jsx */
   return (
     <div className="home supal">
@@ -202,100 +178,14 @@ export default function SupervisorSosScreen({ onBack }) {
                 {formatDateHeading(group.dateKey)}
               </h2>
               <ul className="supal__list">
-                {group.rows.map((row) => {
-                  const status = effectiveStatus(row);
-                  return (
-                  <li key={row.id} className="supal__card">
-                    <div className="supal__head">
-                      <span
-                        className={`supal__avatar supal__avatar--${row.color}`}
-                        aria-hidden="true"
-                      >
-                        {initials(row.name)}
-                      </span>
-                      <span className="supal__who">
-                        <strong>{row.name}</strong>
-                        <small>
-                          {row.code}
-                          {row.at ? ` · ${row.at}` : ''}
-                        </small>
-                      </span>
-                      <span className="supal__type supal__type--sos">
-                        <AlertTriangleIcon size={12} aria-hidden="true" />
-                        {t(TYPE_KEYS[row.emergencyType] ?? TYPE_KEYS.other)}
-                      </span>
-                    </div>
-
-                    {/* Machine number — from the labourer's assigned job. */}
-                    {row.machineNumber ? (
-                      <div className="supal__media">
-                        <span className="supal__thumb supal__thumb--photo">
-                          <FactoryIcon size={13} aria-hidden="true" />
-                          {t('sosScreenMachine')} {row.machineNumber}
-                        </span>
-                      </div>
-                    ) : null}
-
-                    {/* The assigned job title, when the alert carries one. */}
-                    {row.jobTitle ? (
-                      <p className="supal__desc">{row.jobTitle}</p>
-                    ) : null}
-
-                    {/* Emergency details — the message the SOS carries. */}
-                    {row.message ? (
-                      <p className="supal__message">{row.message}</p>
-                    ) : null}
-
-                    {/* Map link — locate the labourer when the alert was
-                        raised with GPS coordinates. */}
-                    {row.mapUrl ? (
-                      <a
-                        className="supal__map"
-                        href={row.mapUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <MapPinIcon size={14} aria-hidden="true" />
-                        <span>{t('sosScreenMap')}</span>
-                      </a>
-                    ) : null}
-
-                    <div className="supal__meta">
-                      <span
-                        className={`supal__status supal__status--${
-                          status === 'active' ? 'new' : status
-                        }`}
-                      >
-                        {statusIcon(status)}
-                        {statusLabel(status)}
-                      </span>
-                    </div>
-
-                    {status !== 'resolved' && (
-                      <div className="supal__actions">
-                        {status === 'active' ? (
-                          <button
-                            type="button"
-                            className="supal__act supal__act--acknowledge"
-                            onClick={() => act(row, 'acknowledged')}
-                          >
-                            <ClockIcon size={14} aria-hidden="true" />
-                            <span>{t('sosScreenAcknowledge')}</span>
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="supal__act supal__act--resolve"
-                          onClick={() => act(row, 'resolved')}
-                        >
-                          <CheckCircleIcon size={14} aria-hidden="true" />
-                          <span>{t('sosScreenResolve')}</span>
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                  );
-                })}
+                {group.rows.map((row) => (
+                  <SosAlertCard
+                    key={row.id}
+                    row={row}
+                    status={effectiveStatus(row)}
+                    onAct={act}
+                  />
+                ))}
               </ul>
             </section>
           ))

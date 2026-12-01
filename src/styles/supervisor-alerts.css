@@ -358,6 +358,30 @@
   color: #7c8aa5;
 }
 
+/* ---- the Alerts screen's two sections ----
+   The screen the bottom-nav "Alerts" tab opens shows the API's SOS
+   emergencies first, then the defect reports — each with its own small
+   uppercase heading so the two feeds read as separate lists. */
+.supal__sos-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.supal__section-heading {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: #7c8aa5;
+}
+
+/* The SOS heading carries the emergency red accent. */
+.supal__section-heading--sos {
+  color: #c23a55;
+}
+
 /* ---- empty state ---- */
 .supal__empty {
   margin: 0;

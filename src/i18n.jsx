@@ -480,6 +480,13 @@ const en = {
     supAlertToastAcknowledged: "Alert acknowledged",
     supAlertToastResolved: "Alert resolved",
     supAlertEmpty: "No defect reports submitted yet",
+    /* the Alerts screen's two sections (SOS emergencies + defect reports) */
+    supAlertSosHeading: "SOS emergencies",
+    supAlertDefectsHeading: "Defect reports",
+    supAlertSosLoading: "Loading SOS alerts…",
+    supAlertSosError: "Could not load the SOS alerts.",
+    supAlertSosRetry: "Retry",
+    supAlertSosEmpty: "No SOS alerts raised yet",
     /* SOS alerts (supervisor side) */
     sosOverlayTitle: "SOS ALERT",
     sosOverlayFrom: "{name} · {id} needs help",

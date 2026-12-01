@@ -27,13 +27,21 @@
  *                   Home returns to the dashboard, Reports opens the
  *                   reports screen
  *
- * The feed is the SHARED defectReports collection (data/db.js — filed by
- * the labour ReportForm on Submit). It is LIVE via the sync bridge
+ * The defect feed is the SHARED defectReports collection (data/db.js —
+ * filed by the labour ReportForm on Submit). It is LIVE via the sync bridge
  * (useStorageSync): a report submitted in the labour's browser appears
  * here without a refresh. NO demo/static rows are shown — only real
  * submissions from labour, with an empty state when none exist. Voice
  * notes are saved by the sync server into data/work-uploads/ and rendered
  * inline (<audio controls src={mediaUrl(...)}>).
+ *
+ * ABOVE the defect feed the screen also renders the labourers' EMERGENCY
+ * (SOS) alerts from the supervisor API (GET /supervisor/emergency-alerts —
+ * the same feed the dedicated SOS screen shows). This is the screen the
+ * bottom-nav "Alerts" tab opens, so the API's emergency alerts must be
+ * visible HERE: the section fetches on mount and shows loading /
+ * error+retry / empty states — never a silent blank — using the shared
+ * SosAlertCard.
  *
  * Props:
  *  - onBack()         return to the Supervisor dashboard
@@ -41,12 +49,16 @@
  *                     'supervisor-reports')
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import BrandLogo from '../components/BrandLogo.jsx';
 import LanguageDropdown from '../components/LanguageDropdown.jsx';
 import SupervisorBottomNav from '../components/SupervisorBottomNav.jsx';
+import PrimaryButton from '../components/PrimaryButton.jsx';
 import Toast from '../components/Toast.jsx';
 import { useI18n } from '../i18n.jsx';
+import SosAlertCard from '../components/SosAlertCard.jsx';
+import { fetchEmergencyAlerts } from '../utils/supervisorApi.js';
+import { groupRows, toRow } from '../utils/sosAlertRows.js';
 import {
   DB_KEY,
   getDefectReports,
@@ -151,6 +163,50 @@ export default function SupervisorAlertsScreen({ onBack, onOpenReports }) {
   // Transient toast after a status change.
   const [toast, setToast] = useState(null);
 
+  /* ### sos-feed */
+  // The labourers' EMERGENCY (SOS) alerts — fetched from the supervisor API
+  // (GET /supervisor/emergency-alerts, utils/supervisorApi.js) when the
+  // screen opens and on retry. This is the screen the bottom-nav "Alerts"
+  // tab opens, so the API's emergency alerts render HERE — not only on the
+  // separate SOS screen the dashboard's 4-second overlay leads to.
+  //   { status: 'loading' | 'ready' | 'error', groups: [<date groups>] }
+  // 'error' covers network failures, 5xx responses and a missing/expired
+  // session — ANY failure surfaces here, never a silent blank.
+  const [sosFeed, setSosFeed] = useState({ status: 'loading', groups: [] });
+
+  // Bumped by the SOS section's retry button so the fetch effect re-runs.
+  const [sosReloadToken, setSosReloadToken] = useState(0);
+
+  // Guards against a slow earlier response overwriting a newer one: only
+  // the latest request may apply its result.
+  const sosRequestRef = useRef(0);
+
+  // Session-local status changes (the supervisor API exposes only the read
+  // endpoint so far): alert id → 'acknowledged' | 'resolved'. Applied over
+  // the fetched rows so a card re-renders with its new badge immediately.
+  const [sosOverrides, setSosOverrides] = useState({});
+
+  useEffect(() => {
+    const requestId = sosRequestRef.current + 1;
+    sosRequestRef.current = requestId;
+
+    fetchEmergencyAlerts()
+      .then((records) => {
+        if (sosRequestRef.current !== requestId) return; // a newer request exists
+        const rows = (Array.isArray(records) ? records : [])
+          .map(toRow)
+          .filter(Boolean); // one malformed record skipped, never fatal
+        setSosFeed({ status: 'ready', groups: groupRows(rows) });
+      })
+      .catch((error) => {
+        if (sosRequestRef.current !== requestId) return; // a newer request exists
+        // ANY failure must surface as the error state — a swallowed rejection
+        // would leave the SOS section stuck on its spinner forever.
+        console.error('[suab] SOS alerts fetch failed:', error);
+        setSosFeed({ status: 'error', groups: [] });
+      });
+  }, [sosReloadToken]);
+
   /* ### actions */
   // Acknowledge or resolve a report. The change persists in the SHARED
   // defectReports collection (data/db.js) and re-merges the groups, so the
@@ -166,7 +222,31 @@ export default function SupervisorAlertsScreen({ onBack, onOpenReports }) {
     );
   }
 
+  // Acknowledge or resolve an SOS emergency. The supervisor API exposes
+  // only the read endpoint so far, so the change is kept session-local
+  // (sosOverrides): the card re-renders with the new status badge, the
+  // action disappears and the toast confirms it — the same behaviour as the
+  // dedicated SOS screen.
+  function actSos(row, status) {
+    setSosOverrides((current) => ({ ...current, [row.id]: status }));
+    setToast(
+      status === 'resolved'
+        ? t('sosScreenToastResolved')
+        : t('sosScreenToastAcknowledged'),
+    );
+  }
+
+  // Retry the failed SOS fetch: back to loading, then the effect re-runs.
+  function retrySos() {
+    setSosFeed({ status: 'loading', groups: [] });
+    setSosReloadToken((token) => token + 1);
+  }
+
   /* ### render */
+  // The SOS card's effective status: the session-local override over the
+  // status the API sent.
+  const effectiveSosStatus = (row) => sosOverrides[row.id] ?? row.status;
+
   const typeLabel = (type) =>
     type === TYPE_MACHINE
       ? t('supAlertTypeMachine')
@@ -191,13 +271,25 @@ export default function SupervisorAlertsScreen({ onBack, onOpenReports }) {
   ];
 
   // Live badge count for the nav's Alerts tab — every not-yet-resolved
-  // report in the shared collection, so it follows acknowledge/resolve
-  // immediately (and grows the moment a labour files a new report).
-  const unresolvedCount = groups.reduce(
+  // defect report plus every not-yet-resolved SOS emergency (when the SOS
+  // feed is ready), so it follows acknowledge/resolve immediately (and
+  // grows the moment a labour files a report or raises an SOS).
+  const defectUnresolvedCount = groups.reduce(
     (count, group) =>
       count + group.rows.filter((row) => row.status !== 'resolved').length,
     0,
   );
+  const sosUnresolvedCount =
+    sosFeed.status === 'ready'
+      ? sosFeed.groups.reduce(
+          (count, group) =>
+            count +
+            group.rows.filter((row) => effectiveSosStatus(row) !== 'resolved')
+              .length,
+          0,
+        )
+      : 0;
+  const unresolvedCount = defectUnresolvedCount + sosUnresolvedCount;
 
   /* ### jsx */
   return (
@@ -221,6 +313,63 @@ export default function SupervisorAlertsScreen({ onBack, onOpenReports }) {
       <p className="screen__subtitle">{t('supAlertSub')}</p>
 
       <main className="supal__body">
+        {/* SOS emergencies — the labourers' emergency alerts from the
+            supervisor API. Rendered first: an SOS outranks a defect report.
+            Loading / error / empty all render visibly — never a blank. */}
+        <section className="supal__sos-section">
+          <h2 className="supal__section-heading supal__section-heading--sos">
+            {t('supAlertSosHeading')}
+          </h2>
+
+          {/* Loading — the shared spinner + a quiet message. */}
+          {sosFeed.status === 'loading' && (
+            <div className="supal__state" role="status">
+              <span className="loc-spinner" aria-hidden="true" />
+              <p className="supal__state-text">{t('supAlertSosLoading')}</p>
+            </div>
+          )}
+
+          {/* Error — message + retry (the fetch effect re-runs on click). */}
+          {sosFeed.status === 'error' && (
+            <div className="supal__state">
+              <p className="supal__state-text">{t('supAlertSosError')}</p>
+              <PrimaryButton onClick={retrySos}>
+                {t('supAlertSosRetry')}
+              </PrimaryButton>
+            </div>
+          )}
+
+          {/* Ready — the date-wise groups, or a quiet empty line. */}
+          {sosFeed.status === 'ready' &&
+            (sosFeed.groups.length === 0 ? (
+              <p className="supal__empty">{t('supAlertSosEmpty')}</p>
+            ) : (
+              sosFeed.groups.map((group) => (
+                <section key={group.dateKey} className="supal__date-group">
+                  <h3 className="supal__date-heading">
+                    {formatDateHeading(group.dateKey)}
+                  </h3>
+                  <ul className="supal__list">
+                    {group.rows.map((row) => (
+                      <SosAlertCard
+                        key={row.id}
+                        row={row}
+                        status={effectiveSosStatus(row)}
+                        onAct={actSos}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))
+            ))}
+        </section>
+
+        {/* Defect reports — the labourers' breakdown/defect filings from
+            the shared collection (the screen's original feed). */}
+        <h2 className="supal__section-heading">
+          {t('supAlertDefectsHeading')}
+        </h2>
+
         {/* Filter chips — All / Machine / Material / Output. */}
         <div className="supal__filters" role="group" aria-label={t('supAlertTitle')}>
           {filters.map((chip) => (
@@ -245,9 +394,9 @@ export default function SupervisorAlertsScreen({ onBack, onOpenReports }) {
         ) : (
           groups.map((group) => (
             <section key={group.dateKey} className="supal__date-group">
-              <h2 className="supal__date-heading">
+              <h3 className="supal__date-heading">
                 {formatDateHeading(group.dateKey)}
-              </h2>
+              </h3>
               <ul className="supal__list">
                 {group.rows
                   .filter((row) => filter === 'all' || row.type === filter)
