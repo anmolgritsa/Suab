@@ -255,6 +255,7 @@ const en = {
     productDimensionsSub: 'Finished output of this machine',
     widthLabel: "Width",
     lengthLabel: "Length",
+    diameterLabel: "Diameter",
     thicknessLabel: "Thickness",
     coilWeightLabel: "Coil Weight",
     other: "Other",

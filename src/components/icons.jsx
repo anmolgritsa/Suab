@@ -414,3 +414,37 @@ export function CalendarIcon(props) {
     </Svg>
   )
 }
+
+/** Length — an engineering dimension line: |——————| (Product Dimensions). */
+export function LengthIcon(props) {
+  return (
+    <Svg {...props}>
+      <path d="M4 12h16" />
+      <path d="M4 7.5v9" />
+      <path d="M20 7.5v9" />
+    </Svg>
+  )
+}
+
+/** Diameter — a circle crossed by its diameter line (Product Dimensions). */
+export function DiameterIcon(props) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M6 18L18 6" />
+    </Svg>
+  )
+}
+
+/** Thickness — two surfaces with a vertical double arrow between them. */
+export function ThicknessIcon(props) {
+  return (
+    <Svg {...props}>
+      <path d="M4 5h16" />
+      <path d="M4 19h16" />
+      <path d="M12 9.5v5" />
+      <path d="M9.5 12L12 9.5 14.5 12" />
+      <path d="M9.5 12L12 14.5 14.5 12" />
+    </Svg>
+  )
+}

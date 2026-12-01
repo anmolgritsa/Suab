@@ -1,12 +1,12 @@
 /** probe-product-dimensions.mjs — REAL-browser probe of the redesigned
- *  Product Dimensions screen: the dimension-diagram graphic must render
- *  as the card's CENTRED background at its natural aspect ratio, and the
- *  API-fetched text must land in the graphic's empty spaces (legend in
- *  the top-right white space; Width / Thickness / Coil weight inside the
- *  three lavender label boxes). The REAL screen runs in headless Chrome
- *  via Vite's dev module graph; the diagram element is then screenshotted
- *  and pixel-checked (probe-shot analysis) so the placement is proven,
- *  not assumed. Run with:  node probe-product-dimensions.mjs */
+ *  Product Dimensions screen (v3): the pipe-section diagram graphic must
+ *  render as the stage's CENTRED background at its natural 337×321 aspect
+ *  ratio, the API-fetched dimensions must render as a VERTICAL LIST
+ *  (Length / Diameter / Thickness rows) below the diagram, and the whole
+ *  content group must be centred VERTICALLY in the screen. The REAL
+ *  screen runs in headless Chrome via Vite's dev module graph; the
+ *  diagram is then screenshotted so the rendering is proven, not
+ *  assumed. Run with:  node probe-product-dimensions.mjs */
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { writeFileSync } from 'node:fs';
@@ -132,9 +132,10 @@ try {
 
     // 2) A representative Assignments-API record (the real response shape:
     //    finished_products[0] with product_name, grade, dimensions[]).
-    const DEMO = { finished_products: [{ product_name: 'Stainless Steel Coils', grade: '304', dimensions: [
-      { dimension_name: 'width', dimension_value: 1250, unit: 'mm' },
-      { dimension_name: 'thickness', dimension_value: 1.5, unit: 'mm' },
+    const DEMO = { finished_products: [{ product_name: 'Stainless Steel Pipe', grade: '304', dimensions: [
+      { dimension_name: 'length', dimension_value: 6000, unit: 'mm' },
+      { dimension_name: 'diameter', dimension_value: 50, unit: 'mm' },
+      { dimension_name: 'thickness', dimension_value: 3, unit: 'mm' },
       { dimension_name: 'coil_weight', dimension_value: 2500, unit: 'kg' },
     ] }] };
 
@@ -145,14 +146,28 @@ try {
     if (!diagram) return JSON.stringify({ results });
 
     // Full-screen layout: the stage must span the frame's full content
-    // width (the app's 20px gutters aside) and take all the height left
-    // under the title — the old design stranded a ~380px card mid-screen.
+    // width (the app's 20px gutters aside) and take the height left under
+    // the title — capped at 400px so the whole group can centre vertically.
     const frame = host.getBoundingClientRect();
     const stage = diagram.getBoundingClientRect();
     check('stage spans the full frame width', stage.width >= frame.width - 42,
       JSON.stringify({ stage: Math.round(stage.width), frame: Math.round(frame.width) }));
-    check('stage fills the viewport height under the title', stage.height > 400,
+    check('stage fills the height under the title (capped at 400px)',
+      stage.height > 300 && stage.height <= 402,
       'stage height ' + Math.round(stage.height));
+
+    // Vertical centring: the content group (title → list bottom) must sit
+    // in the vertical middle of the .pd column — the free space above the
+    // title and below the list roughly equal. (The back chevron is pinned
+    // above the group by design, so it is not part of the measurement.)
+    const pdRect = host.querySelector('.pd').getBoundingClientRect();
+    const groupTop = host.querySelector('.pd__title').getBoundingClientRect().top;
+    const listBottom = host.querySelector('.pd-dims').getBoundingClientRect().bottom;
+    const topGap = groupTop - pdRect.top;
+    const bottomGap = pdRect.bottom - listBottom; // includes .pd's 6px bottom padding
+    check('content group is centred vertically',
+      topGap > 4 && bottomGap > 4 && Math.abs(topGap - bottomGap) < 30,
+      JSON.stringify({ topGap: Math.round(topGap), bottomGap: Math.round(bottomGap) }));
 
     // The canvas inside carries the artwork and IS its exact rect.
     const canvas = host.querySelector('.pd-diagram__canvas');
@@ -163,7 +178,7 @@ try {
     check('background-image is the diagram asset', bg.includes('product-dimensions-diagram'), bg.slice(0, 90));
     check('background fills the canvas exactly', cs2.backgroundSize === '100% 100%', cs2.backgroundSize);
     const rect = canvas.getBoundingClientRect();
-    check('canvas keeps the 923:478 aspect ratio', Math.abs(rect.width / rect.height - 923 / 478) < 0.02, (rect.width / rect.height).toFixed(3));
+    check('canvas keeps the 337:321 aspect ratio', Math.abs(rect.width / rect.height - 337 / 321) < 0.02, (rect.width / rect.height).toFixed(3));
     check('canvas is as large as the stage allows', rect.width >= stage.width - 2,
       JSON.stringify({ canvas: Math.round(rect.width), stage: Math.round(stage.width) }));
     const midX = Math.abs((rect.left + rect.right) / 2 - (stage.left + stage.right) / 2);
@@ -172,54 +187,78 @@ try {
       JSON.stringify({ dx: +midX.toFixed(1), dy: +midY.toFixed(1) }));
 
     // The asset must actually LOAD (a broken url would leave a blank card).
-    const bgUrl = bg.match(/url\\("?([^")]+)"?\\)/)?.[1];
+    // (No regex here: this code lives inside a template literal, where
+    // backslash escapes shift — string slicing is escape-proof. The
+    // computed style is url("...") — strip the wrapping parens + quotes.)
+    let rawUrl = bg.slice(bg.indexOf('(') + 1);
+    if (rawUrl.endsWith(')')) rawUrl = rawUrl.slice(0, -1);
+    if (rawUrl.startsWith('"') || rawUrl.startsWith("'")) rawUrl = rawUrl.slice(1);
+    if (rawUrl.endsWith('"') || rawUrl.endsWith("'")) rawUrl = rawUrl.slice(0, -1);
+    const bgUrl = rawUrl;
     let natural = 0;
-    if (bgUrl) { const img = new Image(); img.src = bgUrl; try { await img.decode(); natural = img.naturalWidth; } catch {} }
-    check('diagram asset loads at natural 923px', natural === 923, String(natural));
-
-    // 3) The API-fetched text is present in the overlays.
-    const text = host.innerText;
-    check('legend: product name from the API', text.includes('Stainless Steel Coils'));
-    check('legend: grade from the API', /Grade\\s*\\n?\\s*304|Grade[\\s\\S]{0,20}304/.test(text));
-    check('callout: Width 1250 mm', text.includes('Width') && text.includes('1250 mm'));
-    check('callout: Thickness 1.5 mm', text.includes('Thickness') && text.includes('1.5 mm'));
-    check('callout: Coil Weight 2500 kg', text.includes('Coil Weight') && text.includes('2500 kg'));
-
-    // 4) Geometry — every callout must sit inside its measured box region
-    //    of the artwork (percent bounds, small tolerance for rounding).
-    const BOXES = {
-      width: { l: 11.6, t: 59.2, w: 21.3, h: 11.9 },
-      thickness: { l: 82.2, t: 36.8, w: 15.6, h: 20.3 },
-      weight: { l: 69.6, t: 84.9, w: 23.3, h: 11.9 },
-    };
-    for (const key of Object.keys(BOXES)) {
-      const b = BOXES[key];
-      const el = host.querySelector('.pd-diagram__callout--' + key);
-      const r = el.getBoundingClientRect();
-      const expL = rect.left + rect.width * b.l / 100;
-      const expT = rect.top + rect.height * b.t / 100;
-      const expR = expL + rect.width * b.w / 100;
-      const expB = expT + rect.height * b.h / 100;
-      const inside = r.left >= expL - 2 && r.top >= expT - 2 && r.right <= expR + 2 && r.bottom <= expB + 2;
-      check('geometry: ' + key + ' callout inside its box', inside,
-        JSON.stringify({ got: [r.left, r.top, r.right, r.bottom].map(Math.round), want: [expL, expT, expR, expB].map(Math.round) }));
+    let diag = 'no url | bg=' + bg.slice(0, 90);
+    if (bgUrl) {
+      diag = bgUrl.slice(-70);
+      const img = new Image(); img.src = bgUrl;
+      try { await img.decode(); natural = img.naturalWidth; } catch (e) { diag += ' | decode-err: ' + e; }
     }
-    const legend = host.querySelector('.pd-diagram__legend').getBoundingClientRect();
-    const legInside = legend.left >= rect.left + rect.width * 0.60
-      && legend.top >= rect.top + rect.height * 0.02
-      && legend.right <= rect.left + rect.width * 0.985
-      && legend.bottom <= rect.top + rect.height * 0.34;
-    check('geometry: legend inside the empty top-right space', legInside,
-      JSON.stringify([legend.left, legend.top, legend.right, legend.bottom].map(Math.round)));
+    check('diagram asset loads at natural 337px', natural === 337, natural + ' | ' + diag);
 
-    // 5) No-assignment fallback — the diagram still renders with em-dash
-    //    placeholders; the screen never goes blank.
+    // 3) The dimension list — the API-fetched dimensions as a vertical
+    //    list below the diagram: one row per dimension (icon + label +
+    //    value), under a product/grade header line.
+    const list = host.querySelector('.pd-dims');
+    check('dimension list rendered', !!list);
+    if (!list) return JSON.stringify({ results });
+    const listRect = list.getBoundingClientRect();
+    check('list sits BELOW the diagram', listRect.top >= rect.bottom - 2,
+      JSON.stringify({ listTop: Math.round(listRect.top), canvasBottom: Math.round(rect.bottom) }));
+    check('list is the last content block in the column',
+      list.parentElement.lastElementChild === list,
+      (list.parentElement.lastElementChild || {}).className || 'none');
+    const text = host.innerText;
+    check('list header: product name from the API', text.includes('Stainless Steel Pipe'));
+    check('list header: grade from the API', text.includes('Grade') && text.includes('304'));
+    // Labels are uppercased by CSS (innerText reflects that) — match loosely.
+    check('row: Length 6000 mm', /length/i.test(text) && text.includes('6000 mm'));
+    check('row: Diameter 50 mm', /diameter/i.test(text) && text.includes('50 mm'));
+    check('row: Thickness 3 mm', /thickness/i.test(text) && text.includes('3 mm'));
+    // The three rows must stack VERTICALLY (a list, not a side-by-side
+    // strip): each row spans (nearly) the full card width, the rows never
+    // overlap, the label starts at the row's left edge and the value ends
+    // at its right edge.
+    const items = Array.from(host.querySelectorAll('.pd-dims__item'));
+    check('list has exactly three rows', items.length === 3, String(items.length));
+    const rows = items.map((el) => el.getBoundingClientRect());
+    const stacked = rows.every((r, i) =>
+      r.width >= listRect.width * 0.9 &&
+      (i === 0 || rows[i - 1].bottom <= r.top + 1));
+    check('rows stack vertically at full card width', stacked,
+      JSON.stringify(rows.map((r) => ({ t: Math.round(r.top), w: Math.round(r.width) }))));
+    const aligned = items.every((el) => {
+      const icon = el.querySelector('.pd-dims__icon').getBoundingClientRect();
+      const value = el.querySelector('.pd-dims__value').getBoundingClientRect();
+      return icon.left <= listRect.left + 24 && value.right >= listRect.right - 24;
+    });
+    const alignDetail = items.map((el) => {
+      const icon = el.querySelector('.pd-dims__icon').getBoundingClientRect();
+      const value = el.querySelector('.pd-dims__value').getBoundingClientRect();
+      return { iconL: Math.round(icon.left), valR: Math.round(value.right), listL: Math.round(listRect.left), listR: Math.round(listRect.right) };
+    });
+    check('icon left / value right in every row', aligned, JSON.stringify(alignDetail));
+    const icons = Array.from(host.querySelectorAll('.pd-dims__icon'));
+    check('every row has its icon chip',
+      icons.length === 3 && icons.every((ic) => ic.getBoundingClientRect().width > 20),
+      String(icons.length));
+
+    // 4) No-assignment fallback — the diagram AND the list still render
+    //    with em-dash placeholders; the screen never goes blank.
     mount(null);
     await new Promise((r) => setTimeout(r, 250));
     const text2 = host.innerText;
     check('no assignment: diagram still rendered', !!host.querySelector('.pd-diagram'));
-    check('no assignment: em-dash placeholders (never blank)', (text2.match(/—/g) || []).length >= 5, text2.replace(/\\n/g, ' | ').slice(0, 160));
-
+    check('no assignment: strip still rendered', !!host.querySelector('.pd-dims'));
+    check('no assignment: em-dash placeholders (never blank)', (text2.match(/\u2014/g) || []).length >= 4, text2.replace(/\\n/g, ' | ').slice(0, 160));
     // 6) Remount the demo case and park the diagram in the viewport for
     //    the node-side screenshot + pixel check.
     mount(DEMO);

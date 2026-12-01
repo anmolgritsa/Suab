@@ -194,19 +194,21 @@ renderCase(
   ['SOS Alerts', 'Emergency alerts raised by your labourers', 'Back', 'Loading SOS alerts'],
 )
 
-// Product Dimensions screen — redesigned around the dimension-diagram
-// graphic: the API-fetched product text must render into the diagram's
-// overlay slots (legend + the three empty label boxes), and with no
-// assignment at all it must still render the diagram with em-dash
-// placeholders (never a blank panel).
+// Product Dimensions screen — redesigned (v3) around the pipe-section
+// diagram graphic: the graphic renders as the centred full-screen
+// background and the API-fetched dimensions are listed UNDER it as a
+// vertical list (Length / Diameter / Thickness rows). With no
+// assignment at all it must still render the diagram and the list with
+// em-dash placeholders (never a blank panel).
 const DEMO_ASSIGNMENT = {
   finished_products: [
     {
-      product_name: 'Stainless Steel Coils',
+      product_name: 'Stainless Steel Pipe',
       grade: '304',
       dimensions: [
-        { dimension_name: 'width', dimension_value: 1250, unit: 'mm' },
-        { dimension_name: 'thickness', dimension_value: 1.5, unit: 'mm' },
+        { dimension_name: 'length', dimension_value: 6000, unit: 'mm' },
+        { dimension_name: 'diameter', dimension_value: 50, unit: 'mm' },
+        { dimension_name: 'thickness', dimension_value: 3, unit: 'mm' },
         { dimension_name: 'coil_weight', dimension_value: 2500, unit: 'kg' },
       ],
     },
@@ -221,13 +223,17 @@ renderCase(
   [
     'Product Dimensions',
     'Finished output of this machine',
-    'pd-diagram', // the diagram card with the graphic as its background
-    'Finished Product', // legend eyebrow in the graphic's empty top-right
-    'Stainless Steel Coils', // product_name from the API
+    'pd-diagram', // the diagram stage with the graphic as its background
+    'pd-dims', // the dimension list card
+    'pd-dims__item', // one row per dimension (vertical list)
+    'Stainless Steel Pipe', // product_name from the API
     'Grade', '304', // grade from the API
-    'Width', '1250 mm', // dimension callout in the left box
-    'Thickness', '1.5 mm', // dimension callout in the right box
-    'Coil Weight', '2500 kg', // dimension callout in the bottom box
+    'Length', 'Diameter', 'Thickness', // the three row labels
+    // Each value renders as a number span + a unit span (SSR puts no
+    // text between them, so the test asserts the two spans directly).
+    'pd-dims__num">6000<', 'pd-dims__unit"> mm<', // length row from the API
+    'pd-dims__num">50<', // diameter row from the API
+    'pd-dims__num">3<', // thickness row from the API
   ],
 )
 
@@ -237,7 +243,7 @@ renderCase(
     assignment: null,
     onBack: () => {},
   })),
-  ['Product Dimensions', 'pd-diagram', 'Width', 'Thickness', 'Coil Weight'],
+  ['Product Dimensions', 'pd-diagram', 'pd-dims', 'pd-dims__item', 'Length', 'Diameter', 'Thickness'],
 )
 
 // 3. Full app with a registered user in localStorage → starts on login.

@@ -686,10 +686,11 @@ button.allot-card:active {
 
    /* ProductDimensionsScreen.css
    Everything is prefixed with .pd so it won't clash with existing styles.
-   Redesigned 2026-12-01: the product-dimension diagram graphic is the
-   centred background of the card and the API-fetched values are overlaid
-   in the graphic's empty label boxes (was: lavender product card with a
-   coil illustration, then white dimension tiles). */
+   Redesigned 2026-12-01 (v2): the pipe-section diagram graphic is the
+   centred background of the full-screen stage and the API-fetched values
+   are written at the BOTTOM of the screen in a readout strip (Length /
+   Diameter / Thickness). v1 overlaid the text inside the artwork's empty
+   label boxes; the new artwork's boxes stay untouched. */
 
 /* Make the main area a column so the content block can sit in the
    vertical centre of the screen (below the header). */
@@ -726,6 +727,7 @@ button.allot-card:active {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center; /* centre the whole content group vertically */
   text-align: center;
 }
 
@@ -761,16 +763,17 @@ button.allot-card:active {
 }
 
 /* ---------- Dimension diagram (full-screen layout) ----------
-   The stage (.pd-diagram) stretches over every pixel of the screen below
-   the title. Inside it the canvas contain-fits the 923×478 artwork — as
-   large as the stage allows, centred — and is the artwork's exact rect,
-   so the overlaid API text (percentage geometry measured off the asset)
-   stays glued to the empty boxes at any screen size.
-   Text sizes use container-query units (px fallback declared first) so
-   they scale with the artwork exactly like the artwork does. */
+   The stage stretches over the screen between the title and the
+   dimension list. Inside it the canvas contain-fits the 337×321
+   artwork — as large as the stage allows, centred — and is the
+   artwork's exact rect (background-size 100% 100%), so the graphic is
+   never cropped or letterboxed.
+   The canvas is a self-closing element: all API text lives in the
+   dimension list below, nothing is overlaid on the artwork. */
 .pd-diagram {
-  flex: 1;      /* the wrapper takes ALL remaining height under the title */
-  min-height: 0; /* never force the column taller than the viewport */
+  flex: 1 1 auto; /* grow with the free space, shrink on short screens */
+  min-height: 0;  /* never force the column taller than the viewport */
+  max-height: 400px; /* cap the growth so the group can centre vertically */
   width: 100%;
   position: relative; /* containing block for the absolute stage */
 }
@@ -791,17 +794,15 @@ button.allot-card:active {
 }
 
 /* The canvas IS the artwork's rect: width = min(stage width, stage
-   height × 923/478), height from the aspect ratio. background-size is
-   therefore exactly 100% 100% — no letterboxing, no cropping, and the
-   percentage-positioned overlays always land on the artwork's boxes.
+   height × 337/321), height from the aspect ratio. background-size is
+   therefore exactly 100% 100% — no letterboxing, no cropping.
    Fallback: without cqh the min() degenerates to 100cqw (full width),
    which is exactly the pre-full-screen rendering. */
 .pd-diagram__canvas {
-  container-type: inline-size; /* cqw inside = canvas width = artwork scale */
-  position: relative; /* anchor for the overlaid legend + callouts */
+  position: relative; /* anchor, kept for parity with the overlay era */
   width: 100%; /* fallback: full width, height from the ratio below */
-  width: min(100cqw, calc(100cqh * 923 / 478));
-  aspect-ratio: 923 / 478;
+  width: min(100cqw, calc(100cqh * 337 / 321));
+  aspect-ratio: 337 / 321;
   border-radius: 20px;
   background-color: #fefefe; /* matches the artwork's paper white */
   background-position: center;
@@ -811,105 +812,97 @@ button.allot-card:active {
   overflow: hidden;
 }
 
-/* Legend — product name + grade, in the artwork's empty top-right
-   white space (measured empty: x 630-900, y 10-160 of 923×478). Kept
-   compact so it clears the wave tips and the right box below it. */
-.pd-diagram__legend {
-  position: absolute;
-  left: 67.5%;
-  top: 3.5%;
-  width: 29%;
+/* ---------- Dimension list ----------
+   The API-fetched dimensions as a vertical list: a header line (product
+   name + grade) over one row per dimension — icon chip, label on the
+   left, value on the right — separated by hairlines. */
+.pd-dims {
+  width: 100%;
+  margin-top: 16px;
+  padding: 14px 16px 6px;
+  border-radius: 20px;
+  background: var(--pd-card);
+  box-shadow: 0 10px 26px rgba(20, 26, 58, 0.08);
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  gap: 0.6cqw;
+  gap: 4px;
+  text-align: center;
+}
+.pd-dims__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(20, 26, 58, 0.08);
+}
+.pd-dims__product {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--pd-ink);
+}
+.pd-dims__grade {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pd-purple-deep);
+}
+.pd-dims__list {
+  margin: 0; /* the UA sheet gives dl/dd margins — this list uses flex */
+  display: flex;
+  flex-direction: column;
+}
+.pd-dims__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 2px;
   text-align: left;
 }
-.pd-diagram__legend-label {
-  font-size: 8px;
-  font-size: 2.1cqw;
+.pd-dims__item + .pd-dims__item {
+  border-top: 1px solid rgba(20, 26, 58, 0.07);
+}
+.pd-dims__icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: var(--pd-tint);
+  color: var(--pd-purple-deep);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.pd-dims__label {
+  flex: 1; /* pushes the value to the row's right edge */
+  min-width: 0;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--pd-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.pd-diagram__legend-name {
+.pd-dims__value {
+  margin: 0; /* the UA sheet gives dd a margin-start */
+  white-space: nowrap;
+}
+.pd-dims__num {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--pd-ink);
+  font-variant-numeric: tabular-nums;
+}
+.pd-dims__unit {
   font-size: 12px;
-  font-size: 3.2cqw;
-  line-height: 1.15;
-  font-weight: 800;
-  color: var(--pd-ink);
-}
-.pd-diagram__legend-grade {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-  gap: 0.9cqw;
-}
-.pd-diagram__legend-grade-label {
-  font-size: 8px;
-  font-size: 2.1cqw;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--pd-muted);
 }
-.pd-diagram__legend-grade-value {
-  font-size: 11px;
-  font-size: 3cqw;
-  font-weight: 800;
-  color: var(--pd-purple-deep);
-}
 
-/* Dimension callouts — the text sits directly on the artwork's lavender
-   boxes (no fill of its own), centred inside each box's fill area. */
-.pd-diagram__callout {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  text-align: center;
-}
-.pd-diagram__callout-label {
-  font-size: 8px;
-  font-size: 2cqw;
-  line-height: 1.05;
-  font-weight: 600;
-  color: var(--pd-muted);
-  white-space: nowrap;
-}
-.pd-diagram__callout-value {
-  font-size: 11px;
-  font-size: 2.9cqw;
-  line-height: 1.05;
-  font-weight: 800;
-  color: var(--pd-ink);
-  white-space: nowrap;
-}
-/* Box geometry — measured fill bounds of each empty box in the artwork
-   (percent of the 923×478 canvas). */
-.pd-diagram__callout--width {
-  left: 11.6%;
-  top: 59.2%;
-  width: 21.3%;
-  height: 11.9%;
-}
-.pd-diagram__callout--thickness {
-  left: 82.2%;
-  top: 36.8%;
-  width: 15.6%;
-  height: 20.3%;
-}
-.pd-diagram__callout--weight {
-  left: 69.6%;
-  top: 84.9%;
-  width: 23.3%;
-  height: 11.9%;
-}
-
-/* Small phones — the diagram text scales with the card via cqw, so only
-   the title needs a size step down. */
+/* Small phones — the list rows keep their values on one line
+   (white-space: nowrap), so only the title needs a size step down. */
 @media (max-width: 360px) {
   .pd__title { font-size: 24px; }
 }
