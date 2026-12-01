@@ -234,6 +234,16 @@ renderCase(
     'pd-dims__num">6000<', 'pd-dims__unit"> mm<', // length row from the API
     'pd-dims__num">50<', // diameter row from the API
     'pd-dims__num">3<', // thickness row from the API
+    // On-diagram callouts: the artwork's blank boxes filled with ONLY the
+    // value, each chip positioned at its measured box centre (% of canvas).
+    // React SSR serialises styles without spaces: left:20.47%;top:62.46%.
+    'pd-callout',
+    'left:20.47%', // length box (mid-left, in the axis dimension line)
+    'left:82.49%', // diameter box (top-right, on the end face)
+    'left:73.15%', // thickness box (bottom-right, on the wall rim)
+    '>6000<span class="pd-callout__unit"', // length value on the diagram
+    '>50<span class="pd-callout__unit"', // diameter value on the diagram
+    '>3<span class="pd-callout__unit"', // thickness value on the diagram
   ],
 )
 
@@ -243,7 +253,8 @@ renderCase(
     assignment: null,
     onBack: () => {},
   })),
-  ['Product Dimensions', 'pd-diagram', 'pd-dims', 'pd-dims__item', 'Length', 'Diameter', 'Thickness'],
+  ['Product Dimensions', 'pd-diagram', 'pd-dims', 'pd-dims__item', 'Length', 'Diameter', 'Thickness',
+    'pd-callout', 'left:20.47%', 'left:82.49%', 'left:73.15%', '%">—</span>'], // callouts still render, with em dashes
 )
 
 // 3. Full app with a registered user in localStorage → starts on login.

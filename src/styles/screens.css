@@ -799,7 +799,10 @@ button.allot-card:active {
    Fallback: without cqh the min() degenerates to 100cqw (full width),
    which is exactly the pre-full-screen rendering. */
 .pd-diagram__canvas {
-  position: relative; /* anchor, kept for parity with the overlay era */
+  position: relative; /* containing block for the value callouts */
+  container-type: size; /* the callouts' cqw units resolve against the
+                           CANVAS (the artwork rect), not the stage — so
+                           the text scales exactly with the artwork */
   width: 100%; /* fallback: full width, height from the ratio below */
   width: min(100cqw, calc(100cqh * 337 / 321));
   aspect-ratio: 337 / 321;
@@ -810,6 +813,31 @@ button.allot-card:active {
   background-size: 100% 100%; /* the canvas matches the artwork's ratio */
   box-shadow: 0 10px 26px rgba(20, 26, 58, 0.08);
   overflow: hidden;
+}
+
+/* ---------- On-diagram value callouts ----------
+   The artwork's three blank label boxes, filled with ONLY the dimension
+   value ("6000 mm" — the labels live in the list below). Each chip is
+   absolutely positioned at its box's measured centre (left/top % of the
+   canvas) and re-centred with translate, so it stays glued to the box at
+   any canvas size. Font sizes in cqw scale with the artwork; the clamp
+   keeps them legible at very small sizes. */
+.pd-callout {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  font-size: clamp(11px, 6.5cqw, 20px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--pd-ink);
+  pointer-events: none;
+}
+.pd-callout__unit {
+  font-size: 0.72em;
+  font-weight: 700;
+  color: rgba(20, 26, 58, 0.72);
 }
 
 /* ---------- Dimension list ----------

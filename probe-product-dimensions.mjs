@@ -251,6 +251,46 @@ try {
       icons.length === 3 && icons.every((ic) => ic.getBoundingClientRect().width > 20),
       String(icons.length));
 
+    // 3b) On-diagram callouts — the artwork's three blank label boxes,
+    //     each filled with ONLY the value ("6000 mm"). Every chip must sit
+    //     at its measured box centre (left/top % of the canvas) and fit
+    //     INSIDE the box rect measured from the PNG.
+    const BOXES = {
+      length: { left: 20.47, top: 62.46, x0: 5.93, x1: 35.01, y0: 58.26, y1: 66.67 },
+      diameter: { left: 82.49, top: 10.44, x0: 67.66, x1: 97.33, y0: 6.23, y1: 14.64 },
+      thickness: { left: 73.15, top: 90.03, x0: 56.97, x1: 89.32, y0: 85.67, y1: 94.39 },
+    };
+    const chips = Array.from(host.querySelectorAll('.pd-callout'));
+    check('three on-diagram callout chips', chips.length === 3, String(chips.length));
+    for (const chip of chips) {
+      const lp = parseFloat(chip.style.left);
+      const tp = parseFloat(chip.style.top);
+      const hit = Object.entries(BOXES).find(([, b]) =>
+        Math.abs(b.left - lp) < 0.6 && Math.abs(b.top - tp) < 0.6);
+      const key = hit ? hit[0] : 'unknown';
+      check('callout parked at the ' + key + ' box centre', !!hit, lp + ',' + tp);
+      if (!hit) continue;
+      const b = hit[1];
+      const cr = chip.getBoundingClientRect();
+      const boxRect = {
+        left: rect.left + rect.width * b.x0 / 100,
+        right: rect.left + rect.width * b.x1 / 100,
+        top: rect.top + rect.height * b.y0 / 100,
+        bottom: rect.top + rect.height * b.y1 / 100,
+      };
+      const inside = cr.left >= boxRect.left - 3 && cr.right <= boxRect.right + 3 &&
+        cr.top >= boxRect.top - 3 && cr.bottom <= boxRect.bottom + 3;
+      check('callout text fits inside the ' + key + ' box', inside,
+        JSON.stringify({ chip: [cr.left, cr.top, cr.right, cr.bottom].map(Math.round),
+          box: [boxRect.left, boxRect.top, boxRect.right, boxRect.bottom].map(Math.round) }));
+      const cs3 = getComputedStyle(chip);
+      check('callout font scales with the canvas (cqw)',
+        parseFloat(cs3.fontSize) >= 11 && cs3.position === 'absolute', cs3.fontSize);
+      check(key + ' callout shows ONLY the value',
+        /\\d/.test(chip.textContent) && chip.textContent.trim().length <= 8,
+        JSON.stringify(chip.textContent));
+    }
+
     // 4) No-assignment fallback — the diagram AND the list still render
     //    with em-dash placeholders; the screen never goes blank.
     mount(null);
@@ -259,6 +299,9 @@ try {
     check('no assignment: diagram still rendered', !!host.querySelector('.pd-diagram'));
     check('no assignment: strip still rendered', !!host.querySelector('.pd-dims'));
     check('no assignment: em-dash placeholders (never blank)', (text2.match(/\u2014/g) || []).length >= 4, text2.replace(/\\n/g, ' | ').slice(0, 160));
+    check('no assignment: callout chips still rendered',
+      host.querySelectorAll('.pd-callout').length === 3,
+      String(host.querySelectorAll('.pd-callout').length));
     // 6) Remount the demo case and park the diagram in the viewport for
     //    the node-side screenshot + pixel check.
     mount(DEMO);
