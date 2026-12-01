@@ -498,6 +498,15 @@ const en = {
     sosScreenResolve: "Resolve",
     sosScreenToastAcknowledged: "SOS acknowledged",
     sosScreenToastResolved: "SOS resolved",
+    sosScreenLoading: "Loading SOS alerts…",
+    sosScreenError: "Could not load the SOS alerts.",
+    sosScreenRetry: "Retry",
+    sosScreenMap: "Open map",
+    /* SOS emergency-type badges (accident / medical / fire / other) */
+    sosTypeAccident: "Accident",
+    sosTypeMedical: "Medical",
+    sosTypeFire: "Fire",
+    sosTypeOther: "Other",
     /* SOS Home-page card + remove confirmation (supervisor dashboard) */
     sosHomeRemove: "Remove",
     sosHomeRemoveTitle: "Remove SOS alert?",

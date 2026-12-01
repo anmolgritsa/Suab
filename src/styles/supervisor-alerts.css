@@ -371,6 +371,50 @@
   text-align: center;
 }
 
+/* ---- loading / error states ----
+   Same pattern as the reports screen's .suprep__state: the shared spinner
+   re-themed to the primary blue, a quiet message and (on error) a retry
+   button — the screen never shows a silent blank. */
+.supal__state {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 26px 0 8px;
+  text-align: center;
+}
+
+.supal__state .loc-spinner {
+  --att: var(--blue);
+  --att-soft: var(--blue-soft);
+  margin-top: 0;
+}
+
+.supal__state-text {
+  font-size: 14px;
+  color: var(--text-soft);
+  line-height: 1.45;
+  max-width: 280px;
+}
+
+/* ---- map link: open the alert's coordinates in Google Maps ----
+   A quiet blue chip, the same language as the machine chip but pointing
+   outward instead of describing the job. */
+.supal__map {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
 /* ---- inline voice-note player (<audio controls>) ----
    The REAL recorded clip, saved by the sync server into data/work-uploads/
    and served back at /api/work-uploads/<file>. Full width of the card so

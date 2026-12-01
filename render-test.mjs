@@ -38,6 +38,7 @@ const { default: InputErrorScreen } = await vite.ssrLoadModule('/src/screens/Inp
 const { default: MachineDefectScreen } = await vite.ssrLoadModule('/src/screens/MachineDefectScreen.jsx')
 const { default: OutputErrorScreen } = await vite.ssrLoadModule('/src/screens/OutputErrorScreen.jsx')
 const { default: ProductSubmissionScreen } = await vite.ssrLoadModule('/src/screens/ProductSubmissionScreen.jsx')
+const { default: SupervisorSosScreen } = await vite.ssrLoadModule('/src/screens/SupervisorSosScreen.jsx')
 const { saveRegisteredUser } = await vite.ssrLoadModule('/src/utils/storage.js')
 
 let failures = 0
@@ -178,6 +179,18 @@ renderCase(
     onLogout: () => {},
   })),
   ['Product Submission', 'Assigned quantity', '>500<', 'Confirm', 'End Shift & Submit'],
+)
+
+// Supervisor SOS screen — the "get emergency alerts" screen. SSR renders
+// the initial state (loading): the screen must never crash at render time
+// (a ReferenceError here is what blanked it before the fix) and must show
+// the loading state, never a silent blank.
+renderCase(
+  'SupervisorSosScreen (loading state)',
+  createElement(I18nProvider, null, createElement(SupervisorSosScreen, {
+    onBack: () => {},
+  })),
+  ['SOS Alerts', 'Emergency alerts raised by your labourers', 'Back', 'Loading SOS alerts'],
 )
 
 // 3. Full app with a registered user in localStorage → starts on login.

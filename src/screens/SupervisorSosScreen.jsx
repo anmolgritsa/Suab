@@ -42,10 +42,14 @@ import PrimaryButton from '../components/PrimaryButton.jsx';
 import SupervisorBottomNav from '../components/SupervisorBottomNav.jsx';
 import Toast from '../components/Toast.jsx';
 import { useI18n } from '../i18n.jsx';
+import { fetchEmergencyAlerts } from '../utils/supervisorApi.js';
 import {
-  fetchEmergencyAlerts,
-  SUPERVISOR_ERROR,
-} from '../utils/supervisorApi.js';
+  formatDateHeading,
+  groupRows,
+  initials,
+  toRow,
+  TYPE_KEYS,
+} from '../utils/sosAlertRows.js';
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
@@ -55,123 +59,65 @@ import {
   MapPinIcon,
 } from '../components/icons.jsx';
 
-// Avatar accent colors, cycled across the cards (coral first — SOS is the
-// emergency screen; same soft palette the other supervisor screens use).
-const AVATAR_COLORS = ['coral', 'amber', 'purple', 'blue', 'green'];
-
-/* ### helpers */
-// emergency_type → its i18n label key (unknown types fall back to 'other').
-const TYPE_KEYS = {
-  accident: 'sosTypeAccident',
-  medical: 'sosTypeMedical',
-  fire: 'sosTypeFire',
-  other: 'sosTypeOther',
-};
-
-// '2026-11-09' → 'Mon, Nov 9' — a date group's heading (the same helper the
-// Labour Updates feed uses for its date headings).
-function formatDateHeading(dateKey) {
-  const date = new Date(`${dateKey}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return dateKey;
-  return date.toLocaleDateString('en', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
-}
-
-// Two-letter initials for a labourer's avatar circle (same helper as the
-// other supervisor screens).
-function initials(name) {
-  return String(name ?? '')
-    .split(' ')
-    .map((part) => part[0] ?? '')
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-}
-
-// An ISO timestamp → its LOCAL day as 'YYYY-MM-DD' (null when unparseable).
-function dayKeyOf(iso) {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-// An ISO timestamp → a short local time like '2:45 PM' (null when unparseable).
-function timeOf(iso) {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' });
-}
-
-// The alert's coordinates → a Google Maps link the supervisor can open to
-// locate the labourer (null when the alert was raised without GPS).
-function mapsUrl(row) {
-  if (row?.latitude == null || row?.longitude == null) return null;
-  return `https://www.google.com/maps?q=${row.latitude},${row.longitude}`;
-}
-
-/**
- * One API emergency alert → a card row. Defensive: a record missing its
- * labour/assignment details still renders with '—' placeholders; a
- * non-object record is skipped (returns null). Only the REQUIRED fields
- * are kept — company/labour profile ids, acknowledged/resolved-by ids and
- * timestamps are not displayed.
- */
-function toRow(record, index) {
-  if (!record || typeof record !== 'object') return null;
-  return {
-    id: String(record.id ?? `sos-${index}`),
-    name: record.labour_name || '—',
-    code: record.employee_code || '',
-    emergencyType: record.emergency_type || 'other',
-    machineNumber: record.current_assignment?.machine_number || null,
-    jobTitle: record.current_assignment?.title || null,
-    latitude: record.latitude ?? null,
-    longitude: record.longitude ?? null,
-    at: timeOf(record.created_at) ?? '',
-    dateKey: dayKeyOf(record.created_at),
-    status: record.status ?? 'active',
-    color: AVATAR_COLORS[index % AVATAR_COLORS.length],
-  };
-}
-
-// The rows grouped date-wise, newest date first; within a date, newest
-// alert first (the API sends newest first — the sort keeps that guarantee).
-function groupRows(rows) {
-  const groups = new Map();
-  rows.forEach((row) => {
-    const key = row.dateKey ?? 'unknown';
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(row);
-  });
-  return Array.from(groups.entries())
-    .sort((a, b) => String(b[0]).localeCompare(String(a[0])))
-    .map(([dateKey, list]) => ({ dateKey, rows: list }));
-}
-
 /* ### screen */
 export default function SupervisorSosScreen({ onBack }) {
   /* ### state */
   const { t } = useI18n();
 
-  // The feed — LIVE via the sync bridge: an SOS raised in the labour's
-  // browser re-merges the groups here without a refresh (no manual reload).
-  const [groups, setGroups] = useState(buildRows);
-  useStorageSync(() => setGroups(buildRows()), DB_KEY);
+  // The feed — fetched from GET /supervisor/emergency-alerts:
+  //   { status: 'loading' | 'ready' | 'error', groups: [<date groups>] }
+  // 'error' covers network failures, 5xx responses and a missing/expired
+  // session. The groups render only when 'ready' — never a silent blank.
+  const [feed, setFeed] = useState({ status: 'loading', groups: [] });
+
+  // Bumped by the retry button so the fetch effect re-runs.
+  const [reloadToken, setReloadToken] = useState(0);
+
+  // Guards against a slow earlier response overwriting a newer one: only
+  // the latest request may apply its result.
+  const requestRef = useRef(0);
+
+  // Session-local status changes (the supervisor API exposes only the read
+  // endpoint so far): alert id → 'acknowledged' | 'resolved'. Applied over
+  // the fetched rows so a card re-renders with its new badge immediately.
+  const [statusOverrides, setStatusOverrides] = useState({});
 
   // Transient toast after a status change.
   const [toast, setToast] = useState(null);
 
+  /* ### fetch */
+  // Load the emergency alerts from the supervisor API. Runs on mount (the
+  // screen open — App remounts the screen, so returning re-fetches) and on
+  // retry. No polling, no automatic refresh. The 'loading' reset lives in
+  // the retry handler and the initial state — not here.
+  useEffect(() => {
+    const requestId = requestRef.current + 1;
+    requestRef.current = requestId;
+
+    fetchEmergencyAlerts()
+      .then((records) => {
+        if (requestRef.current !== requestId) return; // a newer request exists
+        const rows = (Array.isArray(records) ? records : [])
+          .map(toRow)
+          .filter(Boolean); // one malformed record skipped, never fatal
+        setFeed({ status: 'ready', groups: groupRows(rows) });
+      })
+      .catch((error) => {
+        if (requestRef.current !== requestId) return; // a newer request exists
+        // ANY failure must surface as the error state — a swallowed rejection
+        // would leave the screen stuck on the loading spinner forever.
+        console.error('[suab] SOS alerts fetch failed:', error);
+        setFeed({ status: 'error', groups: [] });
+      });
+  }, [reloadToken]);
+
   /* ### actions */
-  // Acknowledge or resolve an SOS. The change persists in the SHARED
-  // sosAlerts collection (data/db.js) and re-merges the groups, so the
-  // card re-renders with the new status badge and the action disappears.
+  // Acknowledge or resolve an SOS. The supervisor API exposes only the read
+  // endpoint so far, so the change is kept session-local (statusOverrides):
+  // the card re-renders with the new status badge and the action disappears;
+  // the toast confirms it.
   function act(row, status) {
-    setSosAlertStatus(row.id, status);
-    setGroups(buildRows());
+    setStatusOverrides((current) => ({ ...current, [row.id]: status }));
     setToast(
       status === 'resolved'
         ? t('sosScreenToastResolved')
@@ -179,7 +125,17 @@ export default function SupervisorSosScreen({ onBack }) {
     );
   }
 
+  // Retry the failed fetch: back to loading, then the fetch effect re-runs.
+  function retry() {
+    setFeed({ status: 'loading', groups: [] });
+    setReloadToken((token) => token + 1);
+  }
+
   /* ### render */
+  // The card's effective status: the session-local override (Acknowledge /
+  // Resolve tapped this session) over the status the API sent.
+  const effectiveStatus = (row) => statusOverrides[row.id] ?? row.status;
+
   const statusLabel = (status) =>
     status === 'resolved'
       ? t('sosScreenResolved')
@@ -218,17 +174,37 @@ export default function SupervisorSosScreen({ onBack }) {
       <p className="screen__subtitle">{t('sosScreenSub')}</p>
 
       <main className="supal__body">
-        {groups.length === 0 ? (
-          /* Empty state — no real SOS alerts yet (no demo rows are shown). */
-          <p className="supal__empty">{t('sosScreenEmpty')}</p>
-        ) : (
-          groups.map((group) => (
+        {/* Loading — the shared spinner + a quiet message. */}
+        {feed.status === 'loading' && (
+          <div className="supal__state" role="status">
+            <span className="loc-spinner" aria-hidden="true" />
+            <p className="supal__state-text">{t('sosScreenLoading')}</p>
+          </div>
+        )}
+
+        {/* Error — message + retry (the fetch effect re-runs on click). */}
+        {feed.status === 'error' && (
+          <div className="supal__state">
+            <p className="supal__state-text">{t('sosScreenError')}</p>
+            <PrimaryButton onClick={retry}>{t('sosScreenRetry')}</PrimaryButton>
+          </div>
+        )}
+
+        {/* Ready — the date-wise groups, or the empty state when none. */}
+        {feed.status === 'ready' &&
+          (feed.groups.length === 0 ? (
+            /* Empty state — no real SOS alerts yet (no demo rows are shown). */
+            <p className="supal__empty">{t('sosScreenEmpty')}</p>
+          ) : (
+          feed.groups.map((group) => (
             <section key={group.dateKey} className="supal__date-group">
               <h2 className="supal__date-heading">
                 {formatDateHeading(group.dateKey)}
               </h2>
               <ul className="supal__list">
-                {group.rows.map((row) => (
+                {group.rows.map((row) => {
+                  const status = effectiveStatus(row);
+                  return (
                   <li key={row.id} className="supal__card">
                     <div className="supal__head">
                       <span
@@ -240,13 +216,13 @@ export default function SupervisorSosScreen({ onBack }) {
                       <span className="supal__who">
                         <strong>{row.name}</strong>
                         <small>
-                          {row.labourId}
+                          {row.code}
                           {row.at ? ` · ${row.at}` : ''}
                         </small>
                       </span>
                       <span className="supal__type supal__type--sos">
                         <AlertTriangleIcon size={12} aria-hidden="true" />
-                        {t('sos')}
+                        {t(TYPE_KEYS[row.emergencyType] ?? TYPE_KEYS.other)}
                       </span>
                     </div>
 
@@ -260,23 +236,44 @@ export default function SupervisorSosScreen({ onBack }) {
                       </div>
                     ) : null}
 
+                    {/* The assigned job title, when the alert carries one. */}
+                    {row.jobTitle ? (
+                      <p className="supal__desc">{row.jobTitle}</p>
+                    ) : null}
+
                     {/* Emergency details — the message the SOS carries. */}
                     {row.message ? (
                       <p className="supal__message">{row.message}</p>
                     ) : null}
 
+                    {/* Map link — locate the labourer when the alert was
+                        raised with GPS coordinates. */}
+                    {row.mapUrl ? (
+                      <a
+                        className="supal__map"
+                        href={row.mapUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <MapPinIcon size={14} aria-hidden="true" />
+                        <span>{t('sosScreenMap')}</span>
+                      </a>
+                    ) : null}
+
                     <div className="supal__meta">
                       <span
-                        className={`supal__status supal__status--${row.status}`}
+                        className={`supal__status supal__status--${
+                          status === 'active' ? 'new' : status
+                        }`}
                       >
-                        {statusIcon(row.status)}
-                        {statusLabel(row.status)}
+                        {statusIcon(status)}
+                        {statusLabel(status)}
                       </span>
                     </div>
 
-                    {row.status !== 'resolved' && (
+                    {status !== 'resolved' && (
                       <div className="supal__actions">
-                        {row.status === 'active' ? (
+                        {status === 'active' ? (
                           <button
                             type="button"
                             className="supal__act supal__act--acknowledge"
@@ -297,11 +294,12 @@ export default function SupervisorSosScreen({ onBack }) {
                       </div>
                     )}
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             </section>
           ))
-        )}
+          ))}
       </main>
 
       {/* Bottom tab navigation — Home returns to the dashboard; Reports and
