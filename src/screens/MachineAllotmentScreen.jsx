@@ -16,11 +16,18 @@
  *                    consumes, with grade/spec per input)
  *   2. Job (output) → ProductDimensionsScreen (the finished product's
  *                    dimensions)
- *   3. Next         → confirms the allotment and opens the homepage
+ *   3. Next         → accepts the assignment — PATCHes its status to
+ *                    'in_progress' (utils/assignmentsApi.js
+ *                    updateAssignmentStatus, one call per assignment) —
+ *                    then confirms the allotment and opens the homepage.
+ *                    While the PATCH runs the button is disabled; on
+ *                    failure an error note appears and Next doubles as
+ *                    the retry.
  *
  * All labels come from t() (see i18n.jsx).
  */
 
+import { useRef, useState } from 'react'
 import BrandLogo from '../components/BrandLogo.jsx'
 import LanguageDropdown from '../components/LanguageDropdown.jsx'
 import PrimaryButton from '../components/PrimaryButton.jsx'
@@ -30,6 +37,7 @@ import {
   WrenchIcon,
 } from '../components/icons.jsx'
 import { useI18n } from '../i18n.jsx'
+import { updateAssignmentStatus } from '../utils/assignmentsApi.js'
 import { saveAllotment, saveAssignedQuantity } from '../utils/storage.js'
 
 export default function MachineAllotmentScreen({
@@ -44,21 +52,59 @@ export default function MachineAllotmentScreen({
   // the shared Assignments API state owned by App.
   const { status, data } = assignment ?? { status: 'idle', data: null }
 
-  /** Accept today's machine and move on to the homepage. */
-  function handleNext() {
-    // Still saved even though it is not shown: the Product Submission
-    // keypad caps at the machine's shift quota.
-    const stamped = saveAllotment({
-      machineId: data.machine_number,
-      machineName: data.machine_number,
-      machineType: data.product_type,
-      targetQuantity: data.quantity_target,
-      acceptedAt: data.accepted_at ?? new Date().toISOString(),
-    })
-    if (Number.isFinite(data.quantity_target) && data.quantity_target > 0) {
-      saveAssignedQuantity(data.quantity_target)
+  // Accepting the assignment PATCHes its status to 'in_progress' — exactly
+  // once per assignment. The guard lives in refs, not state: state updates
+  // are async, so a fast double-click could pass a state-only check twice
+  // before the next render disables the button. `inFlightRef` holds ids
+  // with a PATCH on the wire (blocks the double-fire), `startedRef` ids
+  // already flipped (blocks a repeat after success). On failure the id is
+  // released so Next doubles as the retry button.
+  const [starting, setStarting] = useState(false)
+  const [startFailed, setStartFailed] = useState(false)
+  const inFlightRef = useRef(new Set())
+  const startedRef = useRef(new Set())
+
+  /** Accept today's machine: start the assignment, then move on to the
+      homepage. */
+  async function handleNext() {
+    const assignmentId = data?.work_assignment_id ?? data?.id
+    // Synchronous single-fire guard — runs before any re-render can.
+    if (
+      !assignmentId ||
+      startedRef.current.has(assignmentId) ||
+      inFlightRef.current.has(assignmentId)
+    ) {
+      if (!assignmentId) setStartFailed(true) // a corrupt record — say so
+      return
     }
-    onConfirm(stamped)
+
+    inFlightRef.current.add(assignmentId)
+    setStarting(true)
+    setStartFailed(false)
+    try {
+      await updateAssignmentStatus(assignmentId, 'in_progress')
+      startedRef.current.add(assignmentId) // never PATCH this assignment again
+      // Still saved even though it is not shown: the Product Submission
+      // keypad caps at the machine's shift quota.
+      const stamped = saveAllotment({
+        machineId: data.machine_number,
+        machineName: data.machine_number,
+        machineType: data.product_type,
+        targetQuantity: data.quantity_target,
+        acceptedAt: data.accepted_at ?? new Date().toISOString(),
+      })
+      if (Number.isFinite(data.quantity_target) && data.quantity_target > 0) {
+        saveAssignedQuantity(data.quantity_target)
+      }
+      onConfirm(stamped)
+    } catch {
+      // The PATCH failed (network / auth / server) — stay here, show the
+      // error note and let the user retry; never proceed silently.
+      inFlightRef.current.delete(assignmentId)
+      setStartFailed(true)
+    } finally {
+      setStarting(false)
+    }
   }
 
   return (
@@ -133,7 +179,14 @@ export default function MachineAllotmentScreen({
             </div>
 
             <div className="allot__actions">
-              <PrimaryButton onClick={handleNext}>{t('allotNext')}</PrimaryButton>
+              <PrimaryButton onClick={handleNext} disabled={starting}>
+                {starting ? t('allotStarting') : t('allotNext')}
+              </PrimaryButton>
+              {startFailed && (
+                <p className="allot__api-error" role="alert">
+                  {t('allotStatusError')}
+                </p>
+              )}
             </div>
           </>
         )}

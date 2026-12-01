@@ -631,6 +631,21 @@
   margin-top: 28px;
 }
 
+/* The PATCH that starts the accepted assignment failed — a soft coral note
+   under the Next button (which doubles as the retry). Same palette as the
+   halfday/workact/maint error chips. */
+.allot__api-error {
+  margin-top: 14px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: var(--coral-soft);
+  color: var(--coral-dark);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+
 /* The 4th button ("Other") sits below the primary Next CTA. */
 .allot__more {
   width: 100%;

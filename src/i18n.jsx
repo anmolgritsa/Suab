@@ -181,6 +181,8 @@ const en = {
     allotEmptySub: "No machine has been assigned to you yet — please contact your supervisor",
     allotErrorSub: "Couldn't load your assignment — check your connection and try again",
     allotRetry: "Try Again",
+    allotStarting: "Starting…",
+    allotStatusError: "Couldn't start the assignment — check your connection and try again",
     inputsEmpty: "No raw materials listed for this machine",
     attShiftTitle: "Today's Shift",
     attShiftDuration: "Shift duration",
