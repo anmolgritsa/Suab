@@ -144,13 +144,32 @@ try {
     check('diagram card rendered', !!diagram);
     if (!diagram) return JSON.stringify({ results });
 
-    const cs = getComputedStyle(diagram);
-    const bg = cs.backgroundImage || '';
+    // Full-screen layout: the stage must span the frame's full content
+    // width (the app's 20px gutters aside) and take all the height left
+    // under the title — the old design stranded a ~380px card mid-screen.
+    const frame = host.getBoundingClientRect();
+    const stage = diagram.getBoundingClientRect();
+    check('stage spans the full frame width', stage.width >= frame.width - 42,
+      JSON.stringify({ stage: Math.round(stage.width), frame: Math.round(frame.width) }));
+    check('stage fills the viewport height under the title', stage.height > 400,
+      'stage height ' + Math.round(stage.height));
+
+    // The canvas inside carries the artwork and IS its exact rect.
+    const canvas = host.querySelector('.pd-diagram__canvas');
+    check('canvas rendered inside the stage', !!canvas);
+    if (!canvas) return JSON.stringify({ results });
+    const cs2 = getComputedStyle(canvas);
+    const bg = cs2.backgroundImage || '';
     check('background-image is the diagram asset', bg.includes('product-dimensions-diagram'), bg.slice(0, 90));
-    check('background centred', cs.backgroundPosition === 'center' || cs.backgroundPosition === '50% 50%', cs.backgroundPosition);
-    check('background sized contain', cs.backgroundSize === 'contain', cs.backgroundSize);
-    const rect = diagram.getBoundingClientRect();
-    check('card keeps the 923:478 aspect ratio', Math.abs(rect.width / rect.height - 923 / 478) < 0.02, (rect.width / rect.height).toFixed(3));
+    check('background fills the canvas exactly', cs2.backgroundSize === '100% 100%', cs2.backgroundSize);
+    const rect = canvas.getBoundingClientRect();
+    check('canvas keeps the 923:478 aspect ratio', Math.abs(rect.width / rect.height - 923 / 478) < 0.02, (rect.width / rect.height).toFixed(3));
+    check('canvas is as large as the stage allows', rect.width >= stage.width - 2,
+      JSON.stringify({ canvas: Math.round(rect.width), stage: Math.round(stage.width) }));
+    const midX = Math.abs((rect.left + rect.right) / 2 - (stage.left + stage.right) / 2);
+    const midY = Math.abs((rect.top + rect.bottom) / 2 - (stage.top + stage.bottom) / 2);
+    check('canvas centred in the stage', midX < 3 && midY < 24,
+      JSON.stringify({ dx: +midX.toFixed(1), dy: +midY.toFixed(1) }));
 
     // The asset must actually LOAD (a broken url would leave a blank card).
     const bgUrl = bg.match(/url\\("?([^")]+)"?\\)/)?.[1];
@@ -205,7 +224,7 @@ try {
     //    the node-side screenshot + pixel check.
     mount(DEMO);
     await new Promise((r) => setTimeout(r, 500));
-    const d2 = host.querySelector('.pd-diagram');
+    const d2 = host.querySelector('.pd-diagram__canvas');
     d2.scrollIntoView({ block: 'center' });
     await new Promise((r) => setTimeout(r, 250));
     const r2 = d2.getBoundingClientRect();

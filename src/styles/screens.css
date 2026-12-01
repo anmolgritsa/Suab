@@ -698,6 +698,19 @@ button.allot-card:active {
   flex-direction: column;
 }
 
+/* ---- full-screen layout (scoped to this screen only) ----
+   The other detail screens keep the narrow centred column; the Product
+   Dimensions screen stretches over the whole frame instead: the content
+   column spans the full width inside the app's standard 20px gutter and
+   the diagram stage takes every pixel of height below the title. */
+.pd-screen {
+  align-items: stretch; /* the content column spans the full frame width */
+}
+.pd-screen .detail__main {
+  max-width: none; /* drop the shared 380px detail column cap */
+  padding-bottom: 10px; /* the diagram may reach further down */
+}
+
 .pd {
   --pd-ink: #141a3a;
   --pd-muted: #6b7194;
@@ -707,9 +720,9 @@ button.allot-card:active {
   --pd-card: #ffffff;
 
   width: 100%;
-  max-width: 420px;
-  margin: auto;                 /* centres vertically + horizontally */
-  padding: 0 20px 32px;
+  flex: 1;          /* fill the main area's height */
+  min-height: 0;    /* allow the diagram stage to shrink and flex */
+  padding: 0 0 6px; /* the frame gutter provides the side padding */
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -747,23 +760,53 @@ button.allot-card:active {
   color: var(--pd-muted);
 }
 
-/* ---------- Dimension diagram (redesigned 2026-12-01) ----------
-   The product-dimension graphic is this card's centred background at
-   its natural 923×478 aspect ratio. The API-fetched values are overlaid
-   on the graphic's empty label boxes with percentage geometry measured
-   off the asset, so they stay glued to the boxes at any card width.
+/* ---------- Dimension diagram (full-screen layout) ----------
+   The stage (.pd-diagram) stretches over every pixel of the screen below
+   the title. Inside it the canvas contain-fits the 923×478 artwork — as
+   large as the stage allows, centred — and is the artwork's exact rect,
+   so the overlaid API text (percentage geometry measured off the asset)
+   stays glued to the empty boxes at any screen size.
    Text sizes use container-query units (px fallback declared first) so
-   they scale with the card exactly like the artwork does. */
+   they scale with the artwork exactly like the artwork does. */
 .pd-diagram {
-  container-type: inline-size;
-  position: relative;
+  flex: 1;      /* the wrapper takes ALL remaining height under the title */
+  min-height: 0; /* never force the column taller than the viewport */
   width: 100%;
+  position: relative; /* containing block for the absolute stage */
+}
+
+/* The stage is absolutely positioned over the wrapper, which makes its
+   size DEFINITE — and that is load-bearing: container-query HEIGHT units
+   (cqh) resolve to 0 against a flex-grown container (the app frame's
+   height is min-height-based, so the flex chain is never "definite"),
+   which collapsed the canvas to 0×0. Against a definite abs-pos box cqh
+   resolves correctly (verified in headless Chrome). */
+.pd-diagram__stage {
+  container-type: size; /* cqh/cqw for the canvas's contain-fit math */
+  position: absolute;
+  inset: 0;
+  display: flex; /* centre the canvas inside the stage */
+  align-items: center;
+  justify-content: center;
+}
+
+/* The canvas IS the artwork's rect: width = min(stage width, stage
+   height × 923/478), height from the aspect ratio. background-size is
+   therefore exactly 100% 100% — no letterboxing, no cropping, and the
+   percentage-positioned overlays always land on the artwork's boxes.
+   Fallback: without cqh the min() degenerates to 100cqw (full width),
+   which is exactly the pre-full-screen rendering. */
+.pd-diagram__canvas {
+  container-type: inline-size; /* cqw inside = canvas width = artwork scale */
+  position: relative; /* anchor for the overlaid legend + callouts */
+  width: 100%; /* fallback: full width, height from the ratio below */
+  width: min(100cqw, calc(100cqh * 923 / 478));
   aspect-ratio: 923 / 478;
   border-radius: 20px;
   background-color: #fefefe; /* matches the artwork's paper white */
-  background-position: center; /* centred, per the design */
+  background-position: center;
   background-repeat: no-repeat;
-  background-size: contain;
+  background-size: 100% 100%; /* the canvas matches the artwork's ratio */
   box-shadow: 0 10px 26px rgba(20, 26, 58, 0.08);
   overflow: hidden;
 }
