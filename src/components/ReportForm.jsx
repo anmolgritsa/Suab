@@ -32,6 +32,7 @@ import { useRef, useState } from 'react';
 import { useI18n } from '../i18n.jsx';
 import { addDefectReport, getCurrentLabour } from '../data/db.js';
 import { saveIssueReport } from '../utils/storage.js';
+import { submitReport as sendReport } from '../utils/reportsApi.js';
 import { formatVoiceTime, useVoiceNote } from '../utils/voiceNote.js';
 import PrimaryButton from './PrimaryButton.jsx';
 import {
@@ -50,11 +51,14 @@ function fileMeta(file) {
   return { name: file.name, type: file.type || 'unknown', size: file.size };
 }
 
-export default function ReportForm({ category, icon, title, subtitle, onBack }) {
+export default function ReportForm({ category, icon, title, subtitle, onBack, submitReport = sendReport }) {
   const { t } = useI18n();
 
   /* ---- form state ---- */
   const [attachment, setAttachment] = useState(null); // { name, type, size } | null
+  const [submitting, setSubmitting] = useState(false);
+  const [reportError, setReportError] = useState('');
+  const inFlightRef = useRef(false);
   const [error, setError] = useState('');
   // null until a report is submitted, then the saved record
   const [submitted, setSubmitted] = useState(null);
@@ -92,11 +96,39 @@ export default function ReportForm({ category, icon, title, subtitle, onBack }) 
            METADATA ONLY (name/type/size): the picked image/video is
            deliberately NOT uploaded (images-only upload comes later), so
            no file data ever enters the shared DB from this form. */
-  function handleSubmit() {
+  async function handleSubmit() {
+    if (inFlightRef.current) return;
     if (!attachment) {
       setError(t('attachmentRequired'));
       return;
     }
+
+    // Lock synchronously: a double click must not create two reports.
+    inFlightRef.current = true;
+    setSubmitting(true);
+    setReportError('');
+    const reportType = {
+      'input-errors': 'input_error',
+      'machine-defect': 'machine_defect',
+      'output-errors': 'output_error',
+    }[category];
+    try {
+      await submitReport({
+        reportType,
+        title,
+        // Only the audio recording and the photo/video attachment are sent —
+        // no description or machine number any more.
+        media: { photos: [], videos: [], audio: [] },
+      });
+    } catch (requestError) {
+      console.error('[suab] Report submission failed:', requestError);
+      setReportError(t('reportSubmitFailed'));
+      return;
+    } finally {
+      inFlightRef.current = false;
+      setSubmitting(false);
+    }
+
     const voiceDataUrl = voice.clip?.dataUrl || undefined;
     // 1) Device-local queue (existing behaviour, untouched).
     const saved = saveIssueReport({
@@ -124,6 +156,7 @@ export default function ReportForm({ category, icon, title, subtitle, onBack }) 
       with it: the next report starts without the previous take). */
   function handleReset() {
     setAttachment(null);
+    setReportError('');
     setError('');
     setSubmitted(null);
     voice.deleteClip();
@@ -259,9 +292,17 @@ export default function ReportForm({ category, icon, title, subtitle, onBack }) 
             Submit wears the default primary style — the same solid blue as
             the check-in / confirm buttons across the app. Disabled while a
             voice take is still recording so it can't be saved half-captured. ---- */}
+        {reportError && (
+          <div className="report__submit-error" role="alert">
+            <span>{reportError}</span>
+            <button type="button" className="link-button" onClick={handleSubmit} disabled={submitting}>
+              {t('reportRetry')}
+            </button>
+          </div>
+        )}
         <div className="report__actions">
-          <PrimaryButton onClick={handleSubmit} disabled={voice.recording}>
-            {t('submitReport')}
+          <PrimaryButton onClick={handleSubmit} disabled={voice.recording || submitting}>
+            {submitting ? t('reportSubmitting') : t('submitReport')}
           </PrimaryButton>
           <button type="button" className="link-button" onClick={onBack}>
             {t('cancel')}
