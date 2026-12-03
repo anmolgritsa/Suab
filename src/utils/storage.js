@@ -236,6 +236,15 @@ export function formatDateShort(isoString) {
   });
 }
 
+/** '2026-11-20T16:12:00.000Z' -> '20-11-2026' (DD-MM-YYYY, local time). */
+export function formatDateNumeric(isoString) {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}-${month}-${date.getFullYear()}`;
+}
+
 /* ---- Active shift (Part 3 — labour homepage) ----
  *
  * A shift starts the first time the worker opens the homepage and keeps
@@ -461,7 +470,8 @@ export function saveIssueReport(report) {
 /* ---- Product submissions (shift completion) ----
  *
  * Saved when the worker confirms the product count on the Product
- * Submission screen: { quantity, shiftEndTime, endedEarly? }.
+ * Submission screen: { successful, rejected, reusable, quantity,
+ * shiftStartTime, shiftEndTime, endedEarly? }.
  */
 
 /** Every product submission on this device, newest first. */

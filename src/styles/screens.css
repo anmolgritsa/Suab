@@ -530,6 +530,38 @@
   padding: 16px 0 40px;
 }
 
+/* Today's machine artwork — between the title and the machine number card.
+   Centred by the flex column above; capped at 600px (the container is 380px
+   so it fills the column) and never wider than the container, so small
+   screens get no overflow or horizontal scroll. height:auto keeps the
+   1227×1281 aspect ratio at every width. Rounded corners + the same soft
+   shadow the product-dimensions diagram uses, to match the app's card
+   language. */
+.allot__image {
+  display: block;
+  width: 100%;
+  max-width: 600px;
+  height: auto;
+  /* Never let the artwork eat the screen: on short viewports the box is
+     capped and the artwork contain-fits inside (centred, undistorted), so
+     the title, both cards and the Next button all stay on-screen. */
+  max-height: 40vh;
+  object-fit: contain;
+  margin-top: 14px;
+  border-radius: 20px;
+  box-shadow: 0 10px 26px rgba(20, 26, 58, 0.08);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Very small screens: trim the top gap so the image + cards + Next button
+   still fit without pushing the actions off-screen. */
+@media (max-width: 360px) {
+  .allot__image {
+    margin-top: 10px;
+  }
+}
+
 .allot__cards {
   width: 100%;
   display: flex;
@@ -3124,16 +3156,83 @@ button.allot-card:disabled:active {
 }
 
 /* ---- the three count rows (Successful / Rejected / Reusable) ----
-   Each row is a small card in the app's card style: coloured icon badge,
-   the count's name, then [−] [input] [+] [🎤]. The mic pulses red while
-   it is listening. */
-.product-submit__form {
+   One summary card in the shift-completed table's exact card language:
+   white card, soft-blue uppercase header strip, hairline row dividers,
+   soft-blue footer strip. Each row keeps its accent colour (green =
+   good, red = scrap, blue = reuse) so the form and the confirmation
+   read as one design. */
+.qty-card {
   width: 100%;
   max-width: 320px;
+  margin-top: 16px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  box-shadow: var(--shadow-card);
+  overflow: hidden; /* clip the header fill to the rounded corners */
+  text-align: left;
+}
+
+/* Header strip: the same soft-blue uppercase labels as the summary
+   table's thead (reuses .output__th for icon + label). */
+.qty-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--blue-soft);
+  padding: 10px 14px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: var(--text-soft);
+}
+
+/* The rows stack like the summary table's tbody: one product per
+   line, hairline divider between them. */
+.qty-card__rows {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+/* The existing QuantityField rows lose their own card chrome here —
+   the outer .qty-card provides it — and keep the standard control
+   heights (− / + / input / mic all stay 54px, touch-friendly). */
+.qty-card__rows .qty-field {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 12px 14px;
+}
+
+.qty-card__rows .qty-field + .qty-field {
+  border-top: 1px solid var(--border);
+}
+
+/* While a row's mic listens, a pale red wash replaces the old red
+   border (the row has no border inside the card). */
+.qty-card__rows .qty-field--listening {
+  background: #fdecec;
+}
+
+/* Footer strip: the assigned quantity, same muted style as the
+   summary table's tfoot (reuses .output__foot-inner). */
+.qty-card__foot {
+  border-top: 1px solid var(--border);
+  background: rgba(232, 242, 254, 0.35);
+  padding: 11px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.qty-card__foot .output__foot-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
 }
 
 .qty-field {
@@ -3469,6 +3568,22 @@ button.allot-card:disabled:active {
   .output__table tbody td,
   .output__table tfoot td {
     padding: 11px 12px;
+  }
+}
+
+/* Narrow windows: tighter cells — same breakpoint the summary table
+   uses, so both cards compress together. */
+@media (max-width: 360px) {
+  .qty-card__head {
+    padding: 9px 12px;
+  }
+
+  .qty-card__rows .qty-field {
+    padding: 10px 12px;
+  }
+
+  .qty-card__foot {
+    padding: 10px 12px;
   }
 }
 
@@ -4238,4 +4353,134 @@ button.allot-card:disabled:active {
 
 .pattern--wrong .pattern__line {
   stroke: var(--danger);
+}
+
+
+/* Machine Inputs portrait layout */
+
+.inputs__body {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 20px 16px 32px;
+  box-sizing: border-box;
+}
+
+.inputs__body .screen__title {
+  font-size: 28px;
+  line-height: 1.3;
+  margin-bottom: 8px;
+}
+
+.inputs__body .screen__subtitle {
+  font-size: 16px;
+  line-height: 1.5;
+  margin-bottom: 24px;
+}
+
+.inputs__list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+
+.inputs__card {
+  width: 100%;
+  box-sizing: border-box;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.inputs__card-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.inputs__card .inputs__icon {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.inputs__card-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.inputs__number {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #6b7280;
+  margin-bottom: 4px;
+}
+
+.inputs__card-title h2 {
+  font-size: 20px;
+  line-height: 1.4;
+  font-weight: 700;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.inputs__details {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border-top: 1px solid #e5e7eb;
+  padding-top: 16px;
+}
+
+.inputs__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inputs__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  color: #6b7280;
+}
+
+.inputs__detail strong {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #1f2937;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .inputs__body {
+    padding: 16px 14px 28px;
+  }
+
+  .inputs__body .screen__title {
+    font-size: 26px;
+  }
+
+  .inputs__card {
+    padding: 18px;
+  }
+
+  .inputs__card-title h2 {
+    font-size: 19px;
+  }
+
+  .inputs__detail strong {
+    font-size: 18px;
+  }
 }

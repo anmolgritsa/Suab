@@ -9,9 +9,12 @@
  *   2. title       "Product Submission" + shift-complete subtitle
  *   3. assigned    chip showing the machine's shift target (from the
  *                  machine allotment saved earlier)
- *   4. form        three count rows — Successful / Rejected / Reusable —
- *                  each with − / + steppers, a numeric field and a mic
- *                  button that fills the count from spoken words
+ *   4. form        one summary-style card (the same card pattern as the
+ *                  shift-completed table: soft-blue header strip, hairline
+ *                  row dividers, footer strip) holding the three count
+ *                  rows — Successful / Rejected / Reusable — each with
+ *                  − / + steppers, a numeric field and a mic button that
+ *                  fills the count from spoken words
  *   5. actions     Confirm (submit) and "End Shift & Submit" (early end)
  *
  * Voice input: tapping a row's mic starts speech recognition in the UI
@@ -22,10 +25,10 @@
  *
  * On a valid submission the counts are saved twice: to the device-local
  * suab.productSubmissions as { successful, rejected, reusable, quantity,
- * shiftEndTime, endedEarly? } (the shift-completed confirmation reads it —
- * the three counts presented as a small table (.output__table* rules:
- * header row, one row per product type, the shift-end date and time in
- * separate footer rows)
+ * shiftStartTime, shiftEndTime, endedEarly? } (the shift-completed
+ * confirmation reads it — the three counts presented as a small table
+ * (.output__table* rules: header row, one row per product type, and the
+ * shift date, start time and end time in separate footer rows)
  * with "Start New Shift" / "Logout"), AND to the SHARED DB document
  * (data/db.js addProductSubmission → collections.productSubmissions) so
  * the supervisor's Reports screen shows the submission live via the sync
@@ -49,6 +52,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import PrimaryButton from '../components/PrimaryButton.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
 import LanguageDropdown from '../components/LanguageDropdown.jsx';
 import QuantityField from '../components/QuantityField.jsx';
@@ -69,7 +73,7 @@ import {
 import {
   clearShiftAlertsShown,
   clearShiftStart,
-  formatDateShort,
+  formatDateNumeric,
   formatTime12h,
   getAssignedQuantity,
   getShiftStart,
@@ -87,7 +91,7 @@ function nativeLabel(locale) {
   return match ? match.native : locale;
 }
 
-export default function ProductSubmissionScreen({ onStartNewShift, onBack }) {
+export default function ProductSubmissionScreen({ onStartNewShift, onBack, onOpenScreen }) {
   const { t, lang } = useI18n();
 
   // The machine's shift quota (saved when the allotment was accepted) caps
@@ -258,11 +262,14 @@ export default function ProductSubmissionScreen({ onStartNewShift, onBack }) {
     }
     const shiftEndAt = new Date().toISOString();
     // The device-local record (unchanged — the confirmation table reads it).
+    // shiftStartTime carries the shift's own start stamp so the completed-
+    // shift summary can show Date / Shift Started At / Shift Ended At.
     const saved = saveProductSubmission({
       successful,
       rejected,
       reusable,
       quantity: successful, // kept for older records' readers
+      shiftStartTime: shiftStartAt ?? null,
       shiftEndTime: shiftEndAt,
       endedEarly: Boolean(endedEarly),
     });
@@ -306,8 +313,8 @@ export default function ProductSubmissionScreen({ onStartNewShift, onBack }) {
           </span>
 
           {/* The submitted counts as a small table: header row, one row
-              per product type (icon + label + count), and the shift-end
-              date + time together in the footer. Styling: .output__table*
+              per product type (icon + label + count), and the shift date,
+              start time and end time in the footer. Styling: .output__table*
               rules. */}
           <table className="output__table">
             <thead>
@@ -365,18 +372,29 @@ export default function ProductSubmissionScreen({ onStartNewShift, onBack }) {
               <tr>
                 <td colSpan={2} className="output__foot">
                   {/* Date row: calendar icon + the translated label with the
-                      formatted date in bold. */}
+                      shift date (DD-MM-YYYY) in bold. */}
                   <span className="output__foot-inner">
                     <CalendarIcon size={14} />
-                    {t('shiftEndedOn')}:
-                    <strong>{formatDateShort(completed.shiftEndTime)}</strong>
+                    {t('shiftDate')}:
+                    <strong>{formatDateNumeric(completed.shiftEndTime)}</strong>
                   </span>
                 </td>
               </tr>
               <tr>
                 <td colSpan={2} className="output__foot">
-                  {/* Time row: clock icon + the translated label with the
-                      12-hour time in bold. */}
+                  {/* Start row: clock icon + the translated label with the
+                      shift's start time (12-hour) in bold. */}
+                  <span className="output__foot-inner">
+                    <ClockIcon size={14} />
+                    {t('shiftStartedAt')}:
+                    <strong>{formatTime12h(completed.shiftStartTime)}</strong>
+                  </span>
+                </td>
+              </tr>
+              <tr>
+                <td colSpan={2} className="output__foot">
+                  {/* End row: clock icon + the translated label with the
+                      shift's end time (12-hour) in bold. */}
                   <span className="output__foot-inner">
                     <ClockIcon size={14} />
                     {t('shiftEndedAt')}:
@@ -394,6 +412,14 @@ export default function ProductSubmissionScreen({ onStartNewShift, onBack }) {
           >
             {t('returnToHomePage')}
           </button>
+          <div className="allot__more">
+            <PrimaryButton
+              variant="purple"
+              onClick={() => onOpenScreen?.('machine-allotment')}
+            >
+              {t('allotStartAnotherShift')}
+            </PrimaryButton>
+          </div>
           {/* <button type="button" className="link-button" onClick={onLogout}>
             {t('logout')}
           </button> */}
@@ -427,47 +453,73 @@ export default function ProductSubmissionScreen({ onStartNewShift, onBack }) {
         <h1 className="screen__title">{t('productSubmission')}</h1>
         <p className="screen__subtitle">{t('productSubmissionSub')}</p>
 
-        {/* Machine + assigned quantity chip (from the allotment). */}
+        {/* Machine chip (from the allotment) — the assigned quantity now
+            lives in the count card's footer strip, so the chip only
+            names the machine. */}
         <div className="product-submit__assigned demo-chip">
-          {allotment ? `${allotment.machineName} · ` : ''}
-          {t('assignedQuantity')}: <strong>{assigned}</strong>
+          {allotment ? allotment.machineName : t('assignedQuantity')}
         </div>
 
-        {/* Three counts — type, step with − / +, or speak each one. */}
-        <div className="product-submit__form">
-          <QuantityField
-            accent="success"
-            icon={<CheckCircleIcon size={16} />}
-            label={t('successfulProducts')}
-            value={counts.successful}
-            onChange={(value) => setCount('successful', value)}
-            listening={listeningField === 'successful'}
-            onMicPress={() => handleMicPress('successful')}
-            micDisabled={!speechSupported}
-            micLabel={t('micLabel')}
-          />
-          <QuantityField
-            accent="danger"
-            icon={<XIcon size={16} />}
-            label={t('rejectedProducts')}
-            value={counts.rejected}
-            onChange={(value) => setCount('rejected', value)}
-            listening={listeningField === 'rejected'}
-            onMicPress={() => handleMicPress('rejected')}
-            micDisabled={!speechSupported}
-            micLabel={t('micLabel')}
-          />
-          <QuantityField
-            accent="info"
-            icon={<PackageIcon size={16} />}
-            label={t('reusableProducts')}
-            value={counts.reusable}
-            onChange={(value) => setCount('reusable', value)}
-            listening={listeningField === 'reusable'}
-            onMicPress={() => handleMicPress('reusable')}
-            micDisabled={!speechSupported}
-            micLabel={t('micLabel')}
-          />
+        {/* Three counts — type, step with − / +, or speak each one. The
+            rows sit inside one summary card that mirrors the shift-
+            completed table's anatomy (soft-blue header strip, hairline
+            row dividers, footer strip) so both screens read as the same
+            design language. Styling: .qty-card* rules. */}
+        <div className="qty-card">
+          <div className="qty-card__head">
+            <span className="output__th">
+              <PackageIcon size={13} />
+              {t('productColLabel')}
+            </span>
+            <span className="output__th">
+              <TargetIcon size={13} />
+              {t('countColLabel')}
+            </span>
+          </div>
+
+          <div className="qty-card__rows">
+            <QuantityField
+              accent="success"
+              icon={<CheckCircleIcon size={16} />}
+              label={t('successfulProducts')}
+              value={counts.successful}
+              onChange={(value) => setCount('successful', value)}
+              listening={listeningField === 'successful'}
+              onMicPress={() => handleMicPress('successful')}
+              micDisabled={!speechSupported}
+              micLabel={t('micLabel')}
+            />
+            <QuantityField
+              accent="danger"
+              icon={<XIcon size={16} />}
+              label={t('rejectedProducts')}
+              value={counts.rejected}
+              onChange={(value) => setCount('rejected', value)}
+              listening={listeningField === 'rejected'}
+              onMicPress={() => handleMicPress('rejected')}
+              micDisabled={!speechSupported}
+              micLabel={t('micLabel')}
+            />
+            <QuantityField
+              accent="info"
+              icon={<PackageIcon size={16} />}
+              label={t('reusableProducts')}
+              value={counts.reusable}
+              onChange={(value) => setCount('reusable', value)}
+              listening={listeningField === 'reusable'}
+              onMicPress={() => handleMicPress('reusable')}
+              micDisabled={!speechSupported}
+              micLabel={t('micLabel')}
+            />
+          </div>
+
+          <div className="qty-card__foot">
+            <span className="output__foot-inner">
+              <PackageIcon size={14} />
+              {t('assignedQuantity')}:
+              <strong>{assigned}</strong>
+            </span>
+          </div>
         </div>
 
         {/* One-line voice status: hint → listening (+ language chip) → notice. */}
@@ -503,19 +555,19 @@ export default function ProductSubmissionScreen({ onStartNewShift, onBack }) {
         {error && <p className="field__error product-submit__error">{error}</p>}
 
         <div className="product-submit__actions">
-          <button
-            type="button"
-            className="btn-primary"
+          <PrimaryButton
             onClick={() => submitCounts({ endedEarly: false })}
+            disabled={submitting}
           >
-            {t('confirmQuantity')}
-          </button>
+            {submitting ? t('reportSubmitting') : t('confirmQuantity')}
+          </PrimaryButton>
           {/* Manual early shift completion: end the shift now with the
               entered counts instead of waiting for the timer's auto-end. */}
           <button
             type="button"
             className="link-button"
             onClick={() => submitCounts({ endedEarly: true })}
+            disabled={submitting}
           >
             {t('endShiftEarly')}
           </button>

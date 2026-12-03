@@ -299,6 +299,8 @@ export default function App() {
     setScreen('app-lock')
   }
 
+  
+
   /** End the session (logout / end shift) → back past the app lock. */
   function handleLogout() {
     clearSession()
@@ -461,13 +463,14 @@ export default function App() {
         return <OutputErrorScreen onBack={() => setScreen('home')} />
 
       case 'product-submission':
-        return (
-          <ProductSubmissionScreen
-            onStartNewShift={handleStartNewShift}
-            onLogout={handleLogout}
-            onBack={() => setScreen('home')}
-          />
-        )
+  return (
+    <ProductSubmissionScreen
+      onStartNewShift={handleStartNewShift}
+      onLogout={handleLogout}
+      onBack={() => setScreen('home')}
+      onOpenScreen={setScreen}
+    />
+  )
 
       /* Supervisor dashboard — reached only when the login's Employee ID is
          the supervisor's (9977, see getRoleForEmployeeId). Logout reuses the
