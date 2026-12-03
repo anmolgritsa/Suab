@@ -43,13 +43,19 @@
  * error+retry / empty states — never a silent blank — using the shared
  * SosAlertCard.
  *
+ * UNDER the SOS section the screen renders the supervisor's ALERTS feed
+ * (GET /supervisor/alerts — utils/supervisorApi.js → fetchSupervisorAlerts,
+ * mapped by utils/supervisorAlertRows.js): the same three states, refetched
+ * on mount, on tab focus and on a quiet 45s poll so new alerts appear
+ * without a manual refresh.
+ *
  * Props:
  *  - onBack()         return to the Supervisor dashboard
  *  - onOpenReports()  open the "Reports" screen (App.jsx routes to
  *                     'supervisor-reports')
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import BrandLogo from '../components/BrandLogo.jsx';
 import LanguageDropdown from '../components/LanguageDropdown.jsx';
 import SupervisorBottomNav from '../components/SupervisorBottomNav.jsx';
@@ -57,8 +63,12 @@ import PrimaryButton from '../components/PrimaryButton.jsx';
 import Toast from '../components/Toast.jsx';
 import { useI18n } from '../i18n.jsx';
 import SosAlertCard from '../components/SosAlertCard.jsx';
-import { fetchEmergencyAlerts } from '../utils/supervisorApi.js';
+import { fetchEmergencyAlerts, fetchSupervisorAlerts } from '../utils/supervisorApi.js';
 import { groupRows, toRow } from '../utils/sosAlertRows.js';
+import {
+  groupAlertRows,
+  toAlertRow,
+} from '../utils/supervisorAlertRows.js';
 import {
   DB_KEY,
   getDefectReports,
@@ -177,6 +187,61 @@ export default function SupervisorAlertsScreen({ onBack, onOpenReports }) {
   // Bumped by the SOS section's retry button so the fetch effect re-runs.
   const [sosReloadToken, setSosReloadToken] = useState(0);
 
+  // The supervisor's ALERTS feed (GET /supervisor/alerts) — rendered UNDER
+  // the SOS emergencies section. Same three-state pattern as the SOS feed:
+  //   { status: 'loading' | 'ready' | 'error', groups: [<date groups>] }
+  const [alertsFeed, setAlertsFeed] = useState({ status: 'loading', groups: [] });
+
+  // Bumped by the alerts section's retry button so the fetch effect re-runs.
+  const [alertsReloadToken, setAlertsReloadToken] = useState(0);
+
+  // Guards against a slow earlier response overwriting a newer one: only
+  // the latest request may apply its result (same guard as the SOS feed).
+  const alertsRequestRef = useRef(0);
+
+  // One fetch of the alerts feed → the date groups in state. Shared by the
+  // mount/focus effect and the polling interval below.
+  const loadAlerts = useCallback(() => {
+    const requestId = alertsRequestRef.current + 1;
+    alertsRequestRef.current = requestId;
+
+    fetchSupervisorAlerts()
+      .then((records) => {
+        if (alertsRequestRef.current !== requestId) return; // a newer request exists
+        const rows = (Array.isArray(records) ? records : [])
+          .map(toAlertRow)
+          .filter(Boolean); // one malformed record skipped, never fatal
+        setAlertsFeed({ status: 'ready', groups: groupAlertRows(rows) });
+      })
+      .catch((error) => {
+        if (alertsRequestRef.current !== requestId) return; // a newer request exists
+        // ANY failure surfaces as the error state — never a silent blank
+        // and never a crash (the SOS section's rule, applied here too).
+        console.error('[suab] Supervisor alerts fetch failed:', error);
+        setAlertsFeed({ status: 'error', groups: [] });
+      });
+  }, []);
+
+  // Fetch on mount, on retry, and whenever the screen regains focus (the
+  // tab is re-entered) — plus a quiet 45s poll so new alerts appear without
+  // a manual refresh. Polling only while the screen is visible; a poll that
+  // lands while the tab is hidden still applies (the data is not stale).
+  useEffect(() => {
+    loadAlerts();
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') loadAlerts();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    const pollId = setInterval(loadAlerts, 45_000);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      clearInterval(pollId);
+    };
+  }, [loadAlerts, alertsReloadToken]);
+
   // Guards against a slow earlier response overwriting a newer one: only
   // the latest request may apply its result.
   const sosRequestRef = useRef(0);
@@ -240,6 +305,13 @@ export default function SupervisorAlertsScreen({ onBack, onOpenReports }) {
   function retrySos() {
     setSosFeed({ status: 'loading', groups: [] });
     setSosReloadToken((token) => token + 1);
+  }
+
+  // Retry the failed alerts fetch: back to loading, then the effect re-runs
+  // (the same pattern as retrySos above).
+  function retryAlerts() {
+    setAlertsFeed({ status: 'loading', groups: [] });
+    setAlertsReloadToken((token) => token + 1);
   }
 
   /* ### render */
@@ -357,6 +429,92 @@ export default function SupervisorAlertsScreen({ onBack, onOpenReports }) {
                         status={effectiveSosStatus(row)}
                         onAct={actSos}
                       />
+                    ))}
+                  </ul>
+                </section>
+              ))
+            ))}
+        </section>
+
+        {/* Supervisor alerts — GET /supervisor/alerts, rendered UNDER the
+            SOS emergencies section. Same three-state pattern (loading /
+            error+retry / empty) as the SOS section above; refetched on
+            mount, on focus and on a quiet 45s poll. */}
+        <section className="supal__sos-section">
+          <h2 className="supal__section-heading">{t('supAlertFeedHeading')}</h2>
+
+          {/* Loading — the shared spinner + a quiet message. */}
+          {alertsFeed.status === 'loading' && (
+            <div className="supal__state" role="status">
+              <span className="loc-spinner" aria-hidden="true" />
+              <p className="supal__state-text">{t('supAlertFeedLoading')}</p>
+            </div>
+          )}
+
+          {/* Error — message + retry (the fetch effect re-runs on click). */}
+          {alertsFeed.status === 'error' && (
+            <div className="supal__state">
+              <p className="supal__state-text">{t('supAlertFeedError')}</p>
+              <PrimaryButton onClick={retryAlerts}>
+                {t('supAlertSosRetry')}
+              </PrimaryButton>
+            </div>
+          )}
+
+          {/* Ready — the date-wise groups, or a quiet empty line. */}
+          {alertsFeed.status === 'ready' &&
+            (alertsFeed.groups.length === 0 ? (
+              <p className="supal__empty">{t('supAlertFeedEmpty')}</p>
+            ) : (
+              alertsFeed.groups.map((group) => (
+                <section key={group.dateKey} className="supal__date-group">
+                  <h3 className="supal__date-heading">
+                    {formatDateHeading(group.dateKey)}
+                  </h3>
+                  <ul className="supal__list">
+                    {group.rows.map((row) => (
+                      <li key={row.id} className="supal__card">
+                        <div className="supal__head">
+                          <span
+                            className={`supal__avatar supal__avatar--${row.color}`}
+                            aria-hidden="true"
+                          >
+                            <AlertTriangleIcon size={16} aria-hidden="true" />
+                          </span>
+                          <span className="supal__who">
+                            <strong>{row.title ?? t('supAlertFeedUntitled')}</strong>
+                            <small>
+                              {row.at ? ` · ${row.at}` : ''}
+                            </small>
+                          </span>
+                          {!row.read && (
+                            <span className="supal__type supal__type--sos">
+                              {t('supAlertFeedNew')}
+                            </span>
+                          )}
+                        </div>
+
+                        {row.message ? (
+                          <p className="supal__message">{row.message}</p>
+                        ) : null}
+
+                        <div className="supal__meta">
+                          <span
+                            className={`supal__status supal__status--${
+                              row.read ? 'resolved' : 'new'
+                            }`}
+                          >
+                            {row.read ? (
+                              <CheckCircleIcon size={12} aria-hidden="true" />
+                            ) : (
+                              <AlertTriangleIcon size={12} aria-hidden="true" />
+                            )}
+                            {row.read
+                              ? t('supAlertFeedRead')
+                              : t('supAlertFeedNew')}
+                          </span>
+                        </div>
+                      </li>
                     ))}
                   </ul>
                 </section>

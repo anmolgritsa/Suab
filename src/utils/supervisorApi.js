@@ -51,6 +51,7 @@ const FINISHED_PRODUCTS_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/fini
 const ASSIGNMENTS_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/assignments`
 const WORK_HISTORY_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/work-history`
 const EMERGENCY_ALERTS_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/emergency-alerts`
+const ALERTS_ENDPOINT = `${SUPABASE_URL}/functions/v1/supervisor/alerts`
 const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.'
 
 /** Error codes the supervisor screens map to friendly, translated messages. */
@@ -202,6 +203,19 @@ export async function fetchWorkHistory() {
  */
 export async function fetchEmergencyAlerts() {
   const data = await fetchSupervisorData(EMERGENCY_ALERTS_ENDPOINT)
+  return Array.isArray(data?.data) ? data.data : []
+}
+
+/**
+ * The supervisor's alerts feed — the Alerts screen's "Alerts" section
+ * (rendered under the emergency/SOS section). Resolves with the API's
+ * `data` array; the records' exact shape is mapped defensively by
+ * utils/supervisorAlertRows.js (id, title/type, message/body,
+ * created_at/timestamp, read status). Throws an Error with a `code` from
+ * SUPERVISOR_ERROR so the screen can show the right message.
+ */
+export async function fetchSupervisorAlerts() {
+  const data = await fetchSupervisorData(ALERTS_ENDPOINT)
   return Array.isArray(data?.data) ? data.data : []
 }
 

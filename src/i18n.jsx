@@ -497,6 +497,14 @@ const en = {
     supAlertSosError: "Could not load the SOS alerts.",
     supAlertSosRetry: "Retry",
     supAlertSosEmpty: "No SOS alerts raised yet",
+    /* the Alerts screen's supervisor alerts feed (GET /supervisor/alerts) */
+    supAlertFeedHeading: "Alerts",
+    supAlertFeedLoading: "Loading alerts…",
+    supAlertFeedError: "Could not load the alerts.",
+    supAlertFeedEmpty: "No alerts yet",
+    supAlertFeedUntitled: "Alert",
+    supAlertFeedNew: "New",
+    supAlertFeedRead: "Read",
     /* SOS alerts (supervisor side) */
     sosOverlayTitle: "SOS ALERT",
     sosOverlayFrom: "{name} · {id} needs help",
